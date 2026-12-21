@@ -125,7 +125,7 @@ function seed(): Snapshot {
     { id: 'c4', name: '완료', color: '#16a34a', position: 4000 },
   ]
   const t = (id: string, column_id: string, title: string, assignee_id: string | null, priority: Task['priority'], due: number | null, position: number): Task => ({
-    id, column_id, title, description: '', assignee_id, priority, due_date: due === null ? null : d(due), position, created_at: now, updated_at: now,
+    id, column_id, title, description: '', assignee_id, priority, due_date: due === null ? null : d(due), position, created_at: now, updated_at: now, completed_at: column_id === 'c4' ? now : null,
   })
   const tasks: Task[] = [
     t('t1', 'c1', '6기 모집 공고 초안 작성', 'm2', 'high', 3, 1000),
@@ -133,6 +133,7 @@ function seed(): Snapshot {
     t('t3', 'c2', '네트워킹데이 장소 섭외', 'm1', 'urgent', 1, 1000),
     t('t4', 'c3', '강사 섭외 예산 범위 논의', null, 'normal', null, 1000),
     t('t5', 'c4', '12월 출결 마감', 'm2', 'low', -2, 1000),
+    { ...t('t6', 'c4', '11월 수료식 준비', 'm3', 'normal', -20, 2000), completed_at: new Date(Date.now() - 10 * 86400_000).toISOString() },
   ]
   const at = (day: number, h: number) => new Date(new Date(d(day) + 'T00:00:00').getTime() + h * 3600_000).toISOString()
   const events: CalEvent[] = [
@@ -162,6 +163,13 @@ function writeDemo(s: Snapshot) {
 
 const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events' }
 
+/** 서버 트리거(set_task_completed_at)와 같은 규칙: 완료 섹션에 들어간 시각 기록 */
+function demoCompletedAt(s: Snapshot, t: Task, prev?: Task) {
+  const done = (colId?: string) => s.columns.some((c) => c.id === colId && /완료|done/i.test(c.name))
+  if (prev && prev.column_id === t.column_id) t.completed_at = prev.completed_at ?? null
+  else t.completed_at = done(t.column_id) ? (prev && done(prev.column_id) ? prev.completed_at : new Date().toISOString()) : null
+}
+
 const demoApi: Api = {
   async loadAll() {
     const s = readDemo()
@@ -171,14 +179,20 @@ const demoApi: Api = {
     const s = readDemo()
     const list = s[keyOf[table]] as unknown as Row[]
     if (table === 'members' && list.some((m) => m.email && m.email === (row as Row).email)) throw new Error('이미 등록된 이메일입니다.')
-    list.push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(row as object) } as Row)
+    const r = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(row as object) } as Row
+    if (table === 'tasks') demoCompletedAt(s, r as unknown as Task)
+    list.push(r)
     writeDemo(s)
   },
   async update(table, id, patch) {
     const s = readDemo()
     const list = s[keyOf[table]] as unknown as Row[]
     const i = list.findIndex((r) => r.id === id)
-    if (i >= 0) list[i] = { ...list[i], ...(patch as object) }
+    if (i >= 0) {
+      const prev = list[i]
+      list[i] = { ...prev, ...(patch as object) }
+      if (table === 'tasks') demoCompletedAt(s, list[i] as unknown as Task, prev as unknown as Task)
+    }
     writeDemo(s)
   },
   async remove(table, id) {

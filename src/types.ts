@@ -31,6 +31,8 @@ export interface Task {
   priority: Priority
   due_date: string | null
   position: number
+  /** '완료' 섹션에 들어간 시각 (서버 트리거가 기록) */
+  completed_at: string | null
   created_at: string
   updated_at: string
 }

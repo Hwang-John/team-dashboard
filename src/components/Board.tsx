@@ -13,6 +13,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { doneColumnIds, isArchived } from '../lib/archive'
 import { CSS } from '@dnd-kit/utilities'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { BoardColumn, Member, Task } from '../types'
@@ -194,7 +195,10 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const doneIds = doneColumnIds(ws.columns)
+    const now = Date.now()
     const list = ws.tasks.filter((t) => {
+      if (isArchived(t, doneIds, now)) return false // 완료 후 3일 지난 업무는 아카이브 탭으로
       if (assignee === 'none' && t.assignee_id) return false
       if (assignee !== 'all' && assignee !== 'none' && t.assignee_id !== assignee) return false
       if (q && !t.title.toLowerCase().includes(q) && !t.description.toLowerCase().includes(q)) return false
@@ -209,7 +213,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       }
       return x.position - y.position
     })
-  }, [ws.tasks, assignee, query])
+  }, [ws.tasks, ws.columns, assignee, query])
 
   const baseContainers = useMemo(() => {
     const c: Containers = Object.fromEntries(ws.columns.map((col) => [col.id, [] as string[]]))

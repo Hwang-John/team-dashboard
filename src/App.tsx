@@ -6,13 +6,15 @@ import { useWorkspace } from './hooks/useWorkspace'
 import { Board } from './components/Board'
 import { CalendarView } from './components/CalendarView'
 import { Members } from './components/Members'
+import { Archive } from './components/Archive'
 import { Avatar } from './components/ui'
 
-type Tab = 'board' | 'calendar' | 'members'
+type Tab = 'board' | 'calendar' | 'members' | 'archive'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'board', label: '업무 보드' },
   { id: 'calendar', label: '캘린더' },
   { id: 'members', label: '팀원 · 현황' },
+  { id: 'archive', label: '아카이브' },
 ]
 
 function initialTab(): Tab {
@@ -160,6 +162,7 @@ export default function App() {
         {tab === 'board' && <Board ws={ws} me={me} />}
         {tab === 'calendar' && <CalendarView ws={ws} me={me} />}
         {tab === 'members' && <Members ws={ws} me={me} />}
+        {tab === 'archive' && <Archive ws={ws} me={me} />}
       </main>
       {(ws.error || notice) && <div className={'toast' + (ws.error ? ' err' : '')}>{ws.error ?? notice}</div>}
     </div>
