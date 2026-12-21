@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>개인정보 처리방침 - 팀 업무 대시보드</title>
+    <style>
+      body { font-family: -apple-system, 'Malgun Gothic', sans-serif; max-width: 720px; margin: 40px auto; padding: 0 20px; line-height: 1.7; color: #172b4d; }
+      h1 { font-size: 22px; } h2 { font-size: 16px; margin-top: 28px; }
+    </style>
+  </head>
+  <body>
+    <h1>팀 업무 대시보드 개인정보 처리방침</h1>
+    <p>이 서비스는 소규모 팀(5명 내외)의 업무 분장과 일정 공유를 위한 내부용 대시보드입니다. 관리자가 초대한 팀원만 이용할 수 있습니다.</p>
+
+    <h2>1. 수집하는 정보</h2>
+    <ul>
+      <li>구글 로그인 시: 이메일 주소, 이름 (팀원 확인용)</li>
+      <li>구글 캘린더 연결 시: 연결한 계정의 이메일, 캘린더 일정(제목·시간·설명). <b>읽기 전용</b>(calendar.readonly) 권한만 요청합니다.</li>
+      <li>비공개로 설정된 일정은 제목·내용 없이 "바쁨"으로만 저장하며, 참석을 거절한 일정은 저장하지 않습니다.</li>
+    </ul>
+
+    <h2>2. 이용 목적</h2>
+    <p>수집한 정보는 팀 캘린더에 팀원의 일정·휴가를 함께 표시하고 업무를 배분하는 용도로만 사용합니다. 광고, 판매, 제3자 제공, AI 학습 등 다른 목적으로 사용하지 않습니다.</p>
+
+    <h2>3. 보관 및 보호</h2>
+    <ul>
+      <li>데이터는 Supabase(서울 리전) 데이터베이스에 저장되며, 초대된 팀원만 조회할 수 있도록 접근이 제한됩니다.</li>
+      <li>구글 접근 토큰은 암호화(AES-256-GCM)하여 서버에만 보관하며 브라우저로 전달하지 않습니다.</li>
+      <li>일정은 최근 30일 ~ 향후 180일 범위만 동기화합니다.</li>
+    </ul>
+
+    <h2>4. 삭제 및 연결 해제</h2>
+    <p>대시보드의 캘린더 화면에서 "연결 해제"를 누르면 저장된 토큰과 가져온 일정이 즉시 삭제됩니다. <a href="https://myaccount.google.com/permissions">구글 계정 권한 설정</a>에서도 언제든 접근 권한을 철회할 수 있습니다. 팀에서 제외되면 관련 데이터는 삭제됩니다.</p>
+
+    <h2>5. 문의</h2>
+    <p>서비스 관리자: deoc2088@gmail.com</p>
+    <p style="color:#5e6c84;font-size:13px">시행일: 2026-12-21</p>
+  </body>
+</html>
