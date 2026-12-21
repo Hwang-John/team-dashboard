@@ -161,6 +161,26 @@ ol.steps a { color: var(--primary); }
 .archive-title .small { margin-top: 2px; }
 .archive-who { display: inline-flex; align-items: center; gap: 6px; }
 
+/* 업무 배정 현황 패널 */
+.board-split { flex: 1; display: flex; min-height: 0; }
+.board-split .board { min-width: 0; }
+.workload { width: 280px; flex-shrink: 0; margin: 10px 20px 20px 0; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; align-self: flex-start; max-height: calc(100% - 30px); }
+.workload h4 { font-size: 14px; }
+.donut-wrap { position: relative; width: 180px; height: 180px; margin: 8px auto; }
+.donut { width: 100%; height: 100%; }
+.donut path, .donut circle { transition: opacity 0.15s; cursor: pointer; }
+.donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; }
+.donut-center b { font-size: 26px; line-height: 1.1; color: var(--text); }
+.donut-center span { font-size: 12px; color: var(--muted); max-width: 110px; }
+.load-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.load-list li { display: grid; grid-template-columns: 20px 1fr auto 38px; grid-template-rows: auto 4px; align-items: center; column-gap: 8px; row-gap: 4px; padding: 7px 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+.load-list li.on, .load-list li:hover { background: var(--surface-2); }
+.load-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.load-num { color: var(--muted); font-size: 12px; }
+.load-pct { text-align: right; font-weight: 600; }
+.load-bar { grid-column: 2 / 5; height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.load-bar i { display: block; height: 100%; border-radius: 2px; }
+
 /* misc */
 .center-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
 .login-card { background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); padding: 36px; max-width: 380px; width: 100%; text-align: center; display: flex; flex-direction: column; gap: 12px; align-items: center; }
@@ -175,6 +195,8 @@ ol.steps a { color: var(--primary); }
 @media (max-width: 860px) {
   .topbar { flex-wrap: wrap; height: auto; padding: 10px 14px; gap: 8px; }
   .board-wrap { height: auto; }
+  .board-split { flex-direction: column; }
+  .workload { width: auto; margin: 0 20px 20px; align-self: stretch; }
   .calendar-page { flex-direction: column; }
   .cal-side { width: 100%; position: static; }
   .grid2 { grid-template-columns: 1fr; }

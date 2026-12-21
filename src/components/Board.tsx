@@ -14,6 +14,7 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { doneColumnIds, isArchived } from '../lib/archive'
+import { WorkloadPanel } from './WorkloadPanel'
 import { CSS } from '@dnd-kit/utilities'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { BoardColumn, Member, Task } from '../types'
@@ -332,6 +333,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
         <button className="btn primary" onClick={() => { setNewTaskColumn(ws.columns[0]?.id); setOpenTask('new') }} disabled={!ws.columns.length}>+ 새 업무</button>
       </div>
 
+      <div className="board-split">
       <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragContainers(null) }}>
         <div className="board">
           <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
@@ -358,6 +360,8 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
           {activeTask ? <TaskCard task={activeTask} member={activeTask.assignee_id ? memberMap.get(activeTask.assignee_id) : undefined} overlay /> : null}
         </DragOverlay>
       </DndContext>
+      <WorkloadPanel ws={ws} onPick={(id) => setAssignee((cur) => (cur === id ? 'all' : id))} />
+      </div>
 
       {openTask && (
         <TaskModal ws={ws} task={openTask === 'new' ? null : openTask} defaultColumn={newTaskColumn} onClose={() => setOpenTask(null)} />
