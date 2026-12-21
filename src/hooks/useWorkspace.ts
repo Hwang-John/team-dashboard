@@ -1,0 +1,89 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, type Snapshot } from '../lib/api'
+import type { BoardColumn, CalEvent, Member, Task } from '../types'
+
+const EMPTY: Snapshot = { members: [], columns: [], tasks: [], events: [] }
+
+export function useWorkspace(enabled: boolean) {
+  const [data, setData] = useState<Snapshot>(EMPTY)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const errTimer = useRef<number | undefined>(undefined)
+
+  const showError = useCallback((msg: string) => {
+    setError(msg)
+    window.clearTimeout(errTimer.current)
+    errTimer.current = window.setTimeout(() => setError(null), 5000)
+  }, [])
+
+  const reload = useCallback(async () => {
+    try {
+      setData(await api.loadAll())
+    } catch (e) {
+      showError(e instanceof Error ? e.message : '데이터를 불러오지 못했습니다.')
+    } finally {
+      setLoading(false)
+    }
+  }, [showError])
+
+  useEffect(() => {
+    if (!enabled) return
+    reload()
+    const unsub = api.subscribe(reload)
+    return unsub
+  }, [enabled, reload])
+
+  /** 서버 호출을 감싸서 실패 시 메시지를 보여주고 원래 상태로 되돌린다 */
+  const run = useCallback(
+    async (fn: () => Promise<unknown>) => {
+      try {
+        await fn()
+        return true
+      } catch (e) {
+        showError(e instanceof Error ? e.message : '요청에 실패했습니다.')
+        return false
+      } finally {
+        await reload()
+      }
+    },
+    [reload, showError],
+  )
+
+  const moveTask = useCallback(
+    (id: string, column_id: string, position: number) => {
+      // 낙관적 업데이트: 화면 먼저 바꾸고 서버에 저장
+      setData((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, column_id, position } : t)).sort((a, b) => a.position - b.position) }))
+      return run(() => api.update<Task>('tasks', id, { column_id, position }))
+    },
+    [run],
+  )
+
+  const moveColumn = useCallback(
+    (id: string, position: number) => {
+      setData((d) => ({ ...d, columns: d.columns.map((c) => (c.id === id ? { ...c, position } : c)).sort((a, b) => a.position - b.position) }))
+      return run(() => api.update<BoardColumn>('board_columns', id, { position }))
+    },
+    [run],
+  )
+
+  return {
+    ...data,
+    loading,
+    error,
+    showError,
+    reload,
+    run,
+    moveTask,
+    moveColumn,
+    saveTask: (t: Partial<Task>, id?: string) => run(() => (id ? api.update<Task>('tasks', id, t) : api.insert<Task>('tasks', t))),
+    deleteTask: (id: string) => run(() => api.remove('tasks', id)),
+    saveColumn: (c: Partial<BoardColumn>, id?: string) => run(() => (id ? api.update<BoardColumn>('board_columns', id, c) : api.insert<BoardColumn>('board_columns', c))),
+    deleteColumn: (id: string) => run(() => api.remove('board_columns', id)),
+    saveMember: (m: Partial<Member>, id?: string) => run(() => (id ? api.update<Member>('members', id, m) : api.insert<Member>('members', m))),
+    deleteMember: (id: string) => run(() => api.remove('members', id)),
+    saveEvent: (e: Partial<CalEvent>, id?: string) => run(() => (id ? api.update<CalEvent>('events', id, e) : api.insert<CalEvent>('events', e))),
+    deleteEvent: (id: string) => run(() => api.remove('events', id)),
+  }
+}
+
+export type Workspace = ReturnType<typeof useWorkspace>

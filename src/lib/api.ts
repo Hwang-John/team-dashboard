@@ -1,0 +1,201 @@
+// 데이터 접근 계층. 실제 서비스는 Supabase, 로컬 개발(환경변수 없음)에서는 브라우저 저장소 데모.
+import { DEMO_MODE, supabase } from './supabase'
+import type { BoardColumn, CalEvent, Member, Task } from '../types'
+
+export interface Snapshot {
+  members: Member[]
+  columns: BoardColumn[]
+  tasks: Task[]
+  events: CalEvent[]
+}
+
+type Table = 'members' | 'board_columns' | 'tasks' | 'events'
+type Row = { id: string } & Record<string, unknown>
+
+export interface Api {
+  loadAll(): Promise<Snapshot>
+  insert<T>(table: Table, row: Partial<T>): Promise<void>
+  update<T>(table: Table, id: string, patch: Partial<T>): Promise<void>
+  remove(table: Table, id: string): Promise<void>
+  subscribe(onChange: () => void): () => void
+  syncCalendars(): Promise<void>
+  connectCalendar(refreshToken: string): Promise<number>
+  disconnectCalendar(): Promise<void>
+}
+
+// ---------------- Supabase ----------------
+function friendly(message: string): string {
+  if (/row-level security|permission denied/i.test(message)) return '권한이 없습니다. (관리자만 가능한 작업일 수 있어요)'
+  if (/violates foreign key.*tasks_column_id/i.test(message)) return '이 섹션에 업무가 남아 있어 삭제할 수 없습니다. 업무를 먼저 옮겨 주세요.'
+  if (/duplicate key.*email/i.test(message)) return '이미 등록된 이메일입니다.'
+  return message
+}
+
+async function callFunction<T>(name: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase!.functions.invoke(name, { body })
+  if (error) {
+    let msg = '요청에 실패했습니다.'
+    try {
+      const ctx = (error as { context?: Response }).context
+      const parsed = ctx ? await ctx.json() : null
+      if (parsed?.error) msg = parsed.error
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg)
+  }
+  return data as T
+}
+
+const supabaseApi: Api = {
+  async loadAll() {
+    const sb = supabase!
+    const since = new Date(Date.now() - 120 * 86400_000).toISOString()
+    const [m, c, t, e] = await Promise.all([
+      sb.from('members').select('*').order('created_at'),
+      sb.from('board_columns').select('*').order('position'),
+      sb.from('tasks').select('*').order('position'),
+      sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').gte('end_at', since).order('start_at').limit(5000),
+    ])
+    const err = m.error || c.error || t.error || e.error
+    if (err) throw new Error(friendly(err.message))
+    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks: t.data as Task[], events: e.data as CalEvent[] }
+  },
+  async insert(table, row) {
+    const { error } = await supabase!.from(table).insert(row as object)
+    if (error) throw new Error(friendly(error.message))
+  },
+  async update(table, id, patch) {
+    const { error } = await supabase!.from(table).update(patch as object).eq('id', id)
+    if (error) throw new Error(friendly(error.message))
+  },
+  async remove(table, id) {
+    const { error } = await supabase!.from(table).delete().eq('id', id)
+    if (error) throw new Error(friendly(error.message))
+  },
+  subscribe(onChange) {
+    let timer: number | undefined
+    const debounced = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(onChange, 250)
+    }
+    const ch = supabase!.channel('workspace')
+    for (const table of ['members', 'board_columns', 'tasks', 'events']) {
+      ch.on('postgres_changes', { event: '*', schema: 'public', table }, debounced)
+    }
+    ch.subscribe()
+    return () => {
+      window.clearTimeout(timer)
+      supabase!.removeChannel(ch)
+    }
+  },
+  async syncCalendars() {
+    await callFunction('calendar-sync', {})
+  },
+  async connectCalendar(refreshToken) {
+    const r = await callFunction<{ count: number }>('google-connect', { refresh_token: refreshToken })
+    return r.count
+  },
+  async disconnectCalendar() {
+    await callFunction('google-connect', { action: 'disconnect' })
+  },
+}
+
+// ---------------- Demo (localStorage) ----------------
+const DEMO_KEY = 'team-dashboard-demo-v1'
+const listeners = new Set<() => void>()
+
+function seed(): Snapshot {
+  const now = new Date().toISOString()
+  const d = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10)
+  const members: Member[] = [
+    { id: 'm1', name: '관리자(나)', email: 'demo@example.com', role: 'admin', color: '#4f46e5', calendar_connected: true, calendar_synced_at: now, calendar_error: null, created_at: now },
+    { id: 'm2', name: '김팀원', email: 'kim@example.com', role: 'member', color: '#059669', calendar_connected: false, calendar_synced_at: null, calendar_error: null, created_at: now },
+    { id: 'm3', name: '이팀원', email: 'lee@example.com', role: 'member', color: '#d97706', calendar_connected: false, calendar_synced_at: null, calendar_error: null, created_at: now },
+  ]
+  const columns: BoardColumn[] = [
+    { id: 'c1', name: '진행 전', color: '#64748b', position: 1000 },
+    { id: 'c2', name: '진행 중', color: '#2563eb', position: 2000 },
+    { id: 'c3', name: '논의 필요', color: '#d97706', position: 3000 },
+    { id: 'c4', name: '완료', color: '#16a34a', position: 4000 },
+  ]
+  const t = (id: string, column_id: string, title: string, assignee_id: string | null, priority: Task['priority'], due: number | null, position: number): Task => ({
+    id, column_id, title, description: '', assignee_id, priority, due_date: due === null ? null : d(due), position, created_at: now, updated_at: now,
+  })
+  const tasks: Task[] = [
+    t('t1', 'c1', '6기 모집 공고 초안 작성', 'm2', 'high', 3, 1000),
+    t('t2', 'c1', '수료생 설문 문항 정리', 'm3', 'normal', 7, 2000),
+    t('t3', 'c2', '네트워킹데이 장소 섭외', 'm1', 'urgent', 1, 1000),
+    t('t4', 'c3', '강사 섭외 예산 범위 논의', null, 'normal', null, 1000),
+    t('t5', 'c4', '12월 출결 마감', 'm2', 'low', -2, 1000),
+  ]
+  const at = (day: number, h: number) => new Date(new Date(d(day) + 'T00:00:00').getTime() + h * 3600_000).toISOString()
+  const events: CalEvent[] = [
+    { id: 'e1', member_id: 'm2', title: '연차', description: '', start_at: at(2, 0), end_at: at(4, 0), all_day: true, category: 'vacation', source: 'manual' },
+    { id: 'e2', member_id: 'm1', title: '주간 운영 회의', description: '', start_at: at(1, 10), end_at: at(1, 11), all_day: false, category: 'meeting', source: 'google' },
+    { id: 'e3', member_id: 'm3', title: '외부 미팅', description: '', start_at: at(0, 14), end_at: at(0, 16), all_day: false, category: 'work', source: 'manual' },
+  ]
+  return { members, columns, tasks, events }
+}
+
+function readDemo(): Snapshot {
+  try {
+    const raw = localStorage.getItem(DEMO_KEY)
+    if (raw) return JSON.parse(raw)
+  } catch {
+    /* ignore */
+  }
+  const s = seed()
+  localStorage.setItem(DEMO_KEY, JSON.stringify(s))
+  return s
+}
+
+function writeDemo(s: Snapshot) {
+  localStorage.setItem(DEMO_KEY, JSON.stringify(s))
+  listeners.forEach((l) => l())
+}
+
+const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events' }
+
+const demoApi: Api = {
+  async loadAll() {
+    const s = readDemo()
+    return { ...s, columns: [...s.columns].sort((a, b) => a.position - b.position), tasks: [...s.tasks].sort((a, b) => a.position - b.position) }
+  },
+  async insert(table, row) {
+    const s = readDemo()
+    const list = s[keyOf[table]] as unknown as Row[]
+    if (table === 'members' && list.some((m) => m.email && m.email === (row as Row).email)) throw new Error('이미 등록된 이메일입니다.')
+    list.push({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(row as object) } as Row)
+    writeDemo(s)
+  },
+  async update(table, id, patch) {
+    const s = readDemo()
+    const list = s[keyOf[table]] as unknown as Row[]
+    const i = list.findIndex((r) => r.id === id)
+    if (i >= 0) list[i] = { ...list[i], ...(patch as object) }
+    writeDemo(s)
+  },
+  async remove(table, id) {
+    const s = readDemo()
+    if (table === 'board_columns' && s.tasks.some((t) => t.column_id === id)) {
+      throw new Error('이 섹션에 업무가 남아 있어 삭제할 수 없습니다. 업무를 먼저 옮겨 주세요.')
+    }
+    ;(s as unknown as Record<string, Row[]>)[keyOf[table]] = (s[keyOf[table]] as unknown as Row[]).filter((r) => r.id !== id)
+    if (table === 'members') s.tasks.forEach((t) => t.assignee_id === id && (t.assignee_id = null))
+    writeDemo(s)
+  },
+  subscribe(onChange) {
+    listeners.add(onChange)
+    return () => listeners.delete(onChange)
+  },
+  async syncCalendars() {
+    await new Promise((r) => setTimeout(r, 400))
+  },
+  async connectCalendar() {
+    return 0
+  },
+  async disconnectCalendar() {},
+}
+
+export const api: Api = DEMO_MODE ? demoApi : supabaseApi

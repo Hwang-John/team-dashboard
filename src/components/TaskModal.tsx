@@ -1,0 +1,85 @@
+import { useState } from 'react'
+import type { Workspace } from '../hooks/useWorkspace'
+import type { Priority, Task } from '../types'
+import { PRIORITY_LABEL } from '../types'
+import { Field, Modal } from './ui'
+
+export function TaskModal({ ws, task, defaultColumn, onClose }: { ws: Workspace; task: Task | null; defaultColumn?: string; onClose: () => void }) {
+  const [title, setTitle] = useState(task?.title ?? '')
+  const [description, setDescription] = useState(task?.description ?? '')
+  const [columnId, setColumnId] = useState(task?.column_id ?? defaultColumn ?? ws.columns[0]?.id ?? '')
+  const [assigneeId, setAssigneeId] = useState(task?.assignee_id ?? '')
+  const [priority, setPriority] = useState<Priority>(task?.priority ?? 'normal')
+  const [due, setDue] = useState(task?.due_date ?? '')
+  const [saving, setSaving] = useState(false)
+
+  const save = async () => {
+    if (!title.trim() || !columnId) return
+    setSaving(true)
+    const patch: Partial<Task> = {
+      title: title.trim(),
+      description,
+      column_id: columnId,
+      assignee_id: assigneeId || null,
+      priority,
+      due_date: due || null,
+    }
+    if (!task || task.column_id !== columnId) {
+      // 새 업무 또는 섹션 이동 시 해당 섹션 맨 아래로
+      const maxPos = Math.max(0, ...ws.tasks.filter((t) => t.column_id === columnId && t.id !== task?.id).map((t) => t.position))
+      patch.position = maxPos + 1000
+    }
+    const ok = await ws.saveTask(patch, task?.id)
+    setSaving(false)
+    if (ok) onClose()
+  }
+
+  const remove = async () => {
+    if (!task || !confirm('이 업무를 삭제할까요?')) return
+    if (await ws.deleteTask(task.id)) onClose()
+  }
+
+  return (
+    <Modal
+      title={task ? '업무 상세' : '새 업무'}
+      onClose={onClose}
+      footer={
+        <>
+          {task && <button className="btn danger-text" onClick={remove}>삭제</button>}
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>취소</button>
+          <button className="btn primary" onClick={save} disabled={!title.trim() || saving}>{saving ? '저장 중…' : '저장'}</button>
+        </>
+      }
+    >
+      <Field label="제목">
+        <input value={title} maxLength={200} autoFocus onChange={(e) => setTitle(e.target.value)} placeholder="무엇을 해야 하나요?" />
+      </Field>
+      <div className="grid2">
+        <Field label="섹션">
+          <select value={columnId} onChange={(e) => setColumnId(e.target.value)}>
+            {ws.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="담당자">
+          <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
+            <option value="">미배정</option>
+            {ws.members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </Field>
+        <Field label="우선순위">
+          <select value={priority} onChange={(e) => setPriority(e.target.value as Priority)}>
+            {(Object.keys(PRIORITY_LABEL) as Priority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+          </select>
+        </Field>
+        <Field label="마감일">
+          <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+        </Field>
+      </div>
+      <Field label="설명">
+        <textarea rows={6} value={description} maxLength={5000} onChange={(e) => setDescription(e.target.value)} placeholder="세부 내용, 링크, 메모 등" />
+      </Field>
+      {task && <p className="hint">마지막 수정: {new Date(task.updated_at).toLocaleString('ko-KR')}</p>}
+    </Modal>
+  )
+}

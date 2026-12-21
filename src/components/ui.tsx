@@ -1,0 +1,64 @@
+import { useEffect, type ReactNode } from 'react'
+import type { Member } from '../types'
+import { PALETTE } from '../types'
+
+export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="닫기">✕</button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  )
+}
+
+export function Avatar({ member, size = 24 }: { member?: Member | null; size?: number }) {
+  if (!member) {
+    return (
+      <span className="avatar empty" style={{ width: size, height: size, fontSize: size * 0.45 }} title="담당자 없음">
+        ?
+      </span>
+    )
+  }
+  return (
+    <span className="avatar" style={{ width: size, height: size, background: member.color, fontSize: size * 0.45 }} title={member.name}>
+      {member.name.slice(0, 1)}
+    </span>
+  )
+}
+
+export function ColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
+  return (
+    <div className="palette">
+      {PALETTE.map((c) => (
+        <button
+          key={c}
+          type="button"
+          className={'swatch' + (c === value ? ' on' : '')}
+          style={{ background: c }}
+          onClick={() => onChange(c)}
+          aria-label={`색상 ${c}`}
+        />
+      ))}
+    </div>
+  )
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  )
+}

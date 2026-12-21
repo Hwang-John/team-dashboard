@@ -1,0 +1,7 @@
+# 서버 함수 안에서 직접 인증을 검사하므로 게이트웨이 JWT 검사는 끈다.
+# (크론 호출은 JWT 대신 x-cron-secret 헤더로 인증)
+[functions.google-connect]
+verify_jwt = false
+
+[functions.calendar-sync]
+verify_jwt = false

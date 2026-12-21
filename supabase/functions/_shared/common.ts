@@ -1,0 +1,221 @@
+// 서버 함수 공통 유틸: CORS, 인증, 토큰 암호화, 구글 API
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
+
+const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
+
+export function corsHeaders(req: Request): HeadersInit {
+  const origin = req.headers.get('origin') ?? ''
+  const allow = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0] ?? ''
+  return {
+    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  }
+}
+
+export function json(req: Request, body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders(req), 'Content-Type': 'application/json' },
+  })
+}
+
+export function adminClient(): SupabaseClient {
+  return createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+}
+
+export type MemberRow = { id: string; email: string | null; role: string; name: string }
+
+/** 요청자의 JWT를 검증하고, 등록된 팀원이면 팀원 정보를 돌려준다. */
+export async function requireMember(req: Request, db: SupabaseClient): Promise<MemberRow | null> {
+  const auth = req.headers.get('authorization') ?? ''
+  const token = auth.replace(/^Bearer\s+/i, '')
+  if (!token) return null
+  const { data, error } = await db.auth.getUser(token)
+  const email = data?.user?.email?.toLowerCase()
+  if (error || !email) return null
+  const { data: member } = await db
+    .from('members')
+    .select('id, email, role, name')
+    .eq('email', email)
+    .maybeSingle()
+  return member ?? null
+}
+
+/** 크론(정기 동기화) 호출 여부: 비밀 헤더를 상수시간 비교 */
+export function isCronCall(req: Request): boolean {
+  const expected = Deno.env.get('CRON_SECRET') ?? ''
+  const got = req.headers.get('x-cron-secret') ?? ''
+  if (!expected || expected.length < 32 || got.length !== expected.length) return false
+  let diff = 0
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ got.charCodeAt(i)
+  return diff === 0
+}
+
+// ---------- AES-GCM 암호화 (TOKEN_ENC_KEY: base64 32바이트) ----------
+async function encKey(): Promise<CryptoKey> {
+  const raw = Uint8Array.from(atob(Deno.env.get('TOKEN_ENC_KEY') ?? ''), (c) => c.charCodeAt(0))
+  if (raw.length !== 32) throw new Error('TOKEN_ENC_KEY must be 32 bytes (base64)')
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
+}
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u))
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
+
+export async function encrypt(plain: string): Promise<string> {
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await encKey(), new TextEncoder().encode(plain)),
+  )
+  return `${b64(iv)}.${b64(ct)}`
+}
+
+export async function decrypt(blob: string): Promise<string> {
+  const [iv, ct] = blob.split('.')
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await encKey(), unb64(ct))
+  return new TextDecoder().decode(pt)
+}
+
+// ---------- 구글 ----------
+export class GoogleAuthError extends Error {}
+
+export async function googleAccessToken(refreshToken: string): Promise<string> {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: Deno.env.get('GOOGLE_CLIENT_ID') ?? '',
+      client_secret: Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '',
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || !body.access_token) {
+    throw new GoogleAuthError(body.error === 'invalid_grant' ? '연결이 만료되었습니다. 다시 연결해 주세요.' : '구글 인증 실패')
+  }
+  return body.access_token as string
+}
+
+export async function googleEmail(accessToken: string): Promise<string | null> {
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!res.ok) return null
+  const body = await res.json()
+  return body.email_verified ? String(body.email).toLowerCase() : null
+}
+
+type GEvent = {
+  id: string
+  status?: string
+  summary?: string
+  description?: string
+  visibility?: string
+  eventType?: string
+  start?: { date?: string; dateTime?: string }
+  end?: { date?: string; dateTime?: string }
+  attendees?: { self?: boolean; responseStatus?: string }[]
+}
+
+const VACATION_RE = /(휴가|연차|반차|반반차|병가|휴무|오프|vacation|holiday|pto|ooo|out of office|leave)/i
+const MEETING_RE = /(회의|미팅|meeting|sync|1:1|면담|인터뷰)/i
+
+/** 한 팀원의 기본 캘린더를 가져와 events 테이블과 맞춘다. (과거 30일 ~ 미래 180일) */
+export async function syncMemberCalendar(db: SupabaseClient, memberId: string): Promise<number> {
+  const { data: cred } = await db
+    .from('google_credentials')
+    .select('refresh_token_enc')
+    .eq('member_id', memberId)
+    .maybeSingle()
+  if (!cred) return 0
+
+  const accessToken = await googleAccessToken(await decrypt(cred.refresh_token_enc))
+  const timeMin = new Date(Date.now() - 30 * 86400_000)
+  const timeMax = new Date(Date.now() + 180 * 86400_000)
+
+  const items: GEvent[] = []
+  let pageToken: string | undefined
+  do {
+    const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events')
+    url.searchParams.set('singleEvents', 'true')
+    url.searchParams.set('orderBy', 'startTime')
+    url.searchParams.set('maxResults', '2500')
+    url.searchParams.set('timeMin', timeMin.toISOString())
+    url.searchParams.set('timeMax', timeMax.toISOString())
+    if (pageToken) url.searchParams.set('pageToken', pageToken)
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+    if (!res.ok) throw new Error(`캘린더 조회 실패 (${res.status})`)
+    const body = await res.json()
+    items.push(...(body.items ?? []))
+    pageToken = body.nextPageToken
+  } while (pageToken && items.length < 10000)
+
+  const rows = items
+    .filter((e) => e.status !== 'cancelled' && (e.start?.date || e.start?.dateTime))
+    .filter((e) => !e.attendees?.some((a) => a.self && a.responseStatus === 'declined'))
+    .filter((e) => e.eventType !== 'workingLocation' && e.eventType !== 'birthday')
+    .map((e) => {
+      // 비공개 일정은 내용 없이 "바쁨"으로만 저장 (개인정보 보호)
+      const isPrivate = e.visibility === 'private' || e.visibility === 'confidential'
+      const title = isPrivate ? '바쁨 (비공개 일정)' : (e.summary?.trim() || '(제목 없음)').slice(0, 300)
+      const allDay = !!e.start?.date
+      const category =
+        e.eventType === 'outOfOffice' || (!isPrivate && VACATION_RE.test(title))
+          ? 'vacation'
+          : !isPrivate && MEETING_RE.test(title)
+            ? 'meeting'
+            : 'work'
+      return {
+        member_id: memberId,
+        source: 'google',
+        external_id: e.id,
+        title,
+        description: isPrivate ? '' : (e.description ?? '').slice(0, 5000),
+        all_day: allDay,
+        start_at: allDay ? `${e.start!.date}T00:00:00+09:00` : e.start!.dateTime!,
+        end_at: allDay ? `${e.end?.date ?? e.start!.date}T00:00:00+09:00` : (e.end?.dateTime ?? e.start!.dateTime!),
+        category,
+      }
+    })
+
+  if (rows.length) {
+    const { error } = await db.from('events').upsert(rows, { onConflict: 'member_id,source,external_id' })
+    if (error) throw new Error(error.message)
+  }
+
+  // 구글에서 삭제된 일정 정리 (조회 구간 안에서만)
+  const keep = new Set(rows.map((r) => r.external_id))
+  const { data: existing } = await db
+    .from('events')
+    .select('id, external_id')
+    .eq('member_id', memberId)
+    .eq('source', 'google')
+    .gte('start_at', timeMin.toISOString())
+    .lte('start_at', timeMax.toISOString())
+  const stale = (existing ?? []).filter((r) => !keep.has(r.external_id)).map((r) => r.id)
+  for (let i = 0; i < stale.length; i += 200) {
+    await db.from('events').delete().in('id', stale.slice(i, i + 200))
+  }
+
+  await db
+    .from('members')
+    .update({ calendar_connected: true, calendar_synced_at: new Date().toISOString(), calendar_error: null })
+    .eq('id', memberId)
+  return rows.length
+}
+
+export async function markSyncError(db: SupabaseClient, memberId: string, err: unknown) {
+  const message = err instanceof Error ? err.message : '알 수 없는 오류'
+  const patch: Record<string, unknown> = { calendar_error: message.slice(0, 300) }
+  if (err instanceof GoogleAuthError) {
+    patch.calendar_connected = false
+    await db.from('google_credentials').delete().eq('member_id', memberId)
+  }
+  await db.from('members').update(patch).eq('id', memberId)
+}

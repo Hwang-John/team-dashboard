@@ -1,0 +1,66 @@
+export type Role = 'admin' | 'member'
+export type Priority = 'low' | 'normal' | 'high' | 'urgent'
+export type EventCategory = 'vacation' | 'work' | 'meeting' | 'other'
+
+export interface Member {
+  id: string
+  name: string
+  email: string | null
+  role: Role
+  color: string
+  calendar_connected: boolean
+  calendar_synced_at: string | null
+  calendar_error: string | null
+  created_at: string
+}
+
+export interface BoardColumn {
+  id: string
+  name: string
+  color: string
+  position: number
+}
+
+export interface Task {
+  id: string
+  column_id: string
+  title: string
+  description: string
+  assignee_id: string | null
+  priority: Priority
+  due_date: string | null
+  position: number
+  created_at: string
+  updated_at: string
+}
+
+export interface CalEvent {
+  id: string
+  member_id: string | null
+  title: string
+  description: string
+  start_at: string
+  end_at: string
+  all_day: boolean
+  category: EventCategory
+  source: 'manual' | 'google'
+}
+
+export const PRIORITY_LABEL: Record<Priority, string> = {
+  urgent: '긴급',
+  high: '높음',
+  normal: '보통',
+  low: '낮음',
+}
+
+export const CATEGORY_LABEL: Record<EventCategory, string> = {
+  vacation: '휴가',
+  work: '업무',
+  meeting: '회의',
+  other: '기타',
+}
+
+export const PALETTE = [
+  '#4f46e5', '#2563eb', '#0891b2', '#059669', '#16a34a', '#ca8a04',
+  '#d97706', '#dc2626', '#db2777', '#9333ea', '#64748b', '#334155',
+]
