@@ -191,9 +191,13 @@ export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
   }
   const onDateClick = (arg: DateClickArg) => setDraft({ event: null, date: arg.date })
 
+  const [goormEmail, setGoormEmail] = useState(me.calendar_email ?? localStorage.getItem('td-goorm-email') ?? '')
+  const goormOk = /^[^@\s]+@goorm\.io$/i.test(goormEmail.trim())
   const connect = async () => {
+    if (!goormOk) return ws.showError('회사 이메일(@goorm.io)을 입력해 주세요.')
+    localStorage.setItem('td-goorm-email', goormEmail.trim().toLowerCase())
     try {
-      window.location.href = await api.startCalendarConnect()
+      window.location.href = await api.startCalendarConnect(goormEmail.trim().toLowerCase())
     } catch (e) {
       ws.showError(e instanceof Error ? e.message : '연결을 시작하지 못했습니다.')
     }
@@ -219,13 +223,28 @@ export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
             <>
               <p className="status ok">● 연결됨</p>
               {me.calendar_email && <p className="muted small">{me.calendar_email}</p>}
+              {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
               <button className="btn small" onClick={disconnect}>연결 해제</button>
             </>
           ) : (
             <>
               {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
-              <p className="hint">회사(goorm.io) 구글 계정을 연결하면 그 캘린더 일정이 팀 캘린더에 자동으로 합쳐져요. 비공개 일정은 ‘바쁨’으로만 표시됩니다.</p>
-              <button className="btn primary small" onClick={connect}>goorm.io 캘린더 연결</button>
+              <ol className="steps">
+                <li>
+                  회사 계정으로{' '}
+                  <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener noreferrer">구글 캘린더 설정</a> → 내 캘린더 → <b>특정 사용자와 공유</b>에{' '}
+                  <b>{me.email}</b> 추가, 권한 <b>‘모든 일정 세부정보 보기’</b>
+                </li>
+                <li>
+                  아래에 회사 이메일 입력
+                  <input className="mini-input" type="email" placeholder="name@goorm.io" value={goormEmail} onChange={(e) => setGoormEmail(e.target.value)} />
+                </li>
+                <li>
+                  연결 버튼 → <b>{me.email}</b> 계정 선택 → ‘캘린더 보기’ 체크 후 계속
+                </li>
+              </ol>
+              <button className="btn primary small" onClick={connect} disabled={!goormOk}>goorm 캘린더 연결</button>
+              <p className="hint">비공개 일정은 ‘바쁨’으로만 표시돼요. 회사 캘린더에서 공유를 해제하면 언제든 끊을 수 있어요.</p>
             </>
           )}
           <hr />

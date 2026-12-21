@@ -1,5 +1,5 @@
 // 구글 동의 화면에서 돌아오는 곳. 코드를 토큰으로 바꿔 암호화 저장 후 대시보드로 되돌려 보낸다.
-import { APP_URL, CALENDAR_DOMAINS, adminClient, encrypt, exchangeCode, googleEmail } from '../_shared/common.ts'
+import { APP_URL, adminClient, encrypt, exchangeCode, googleEmail } from '../_shared/common.ts'
 
 const back = (params: Record<string, string>) => {
   const url = new URL(APP_URL)
@@ -28,11 +28,6 @@ Deno.serve(async (req) => {
     const { refreshToken, accessToken } = await exchangeCode(code)
     const email = await googleEmail(accessToken)
     if (!email) return back({ calendar_error: '구글 계정 이메일을 확인할 수 없습니다.' })
-    const domain = email.split('@')[1]
-    if (CALENDAR_DOMAINS.length && !CALENDAR_DOMAINS.includes(domain)) {
-      await db.from('oauth_states').delete().eq('id', stateId)
-      return back({ calendar_error: `${CALENDAR_DOMAINS.join(', ')} 계정만 캘린더로 연결할 수 있습니다.` })
-    }
     // 아직 연결 확정 전: 대시보드에 로그인한 본인이 confirm 해야 최종 저장된다
     await db
       .from('oauth_states')

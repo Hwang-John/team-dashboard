@@ -7,11 +7,19 @@ const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? 'https://hwang-john.
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
-/** 캘린더로 연결 가능한 구글 계정 도메인 (비우면 제한 없음) */
+/** 가져올 수 있는 캘린더(ID=이메일)의 도메인 (비우면 제한 없음) */
 export const CALENDAR_DOMAINS = (Deno.env.get('CALENDAR_ALLOWED_DOMAINS') ?? 'goorm.io')
   .split(',')
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean)
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+/** 가져올 캘린더 ID 검증: 이메일 형식 + 허용 도메인 */
+export function validCalendarId(v: unknown): string | null {
+  const id = typeof v === 'string' ? v.trim().toLowerCase() : ''
+  if (!EMAIL_RE.test(id) || id.length > 200) return null
+  if (CALENDAR_DOMAINS.length && !CALENDAR_DOMAINS.includes(id.split('@')[1])) return null
+  return id
+}
 export const CALLBACK_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/google-oauth-callback`
 
 export function corsHeaders(req: Request): HeadersInit {
@@ -168,7 +176,7 @@ type GEvent = {
 const VACATION_RE = /(휴가|연차|반차|반반차|병가|휴무|오프|vacation|holiday|pto|ooo|out of office|leave)/i
 const MEETING_RE = /(회의|미팅|meeting|sync|1:1|면담|인터뷰)/i
 
-/** 한 팀원의 기본 캘린더를 가져와 events 테이블과 맞춘다. (과거 30일 ~ 미래 180일) */
+/** 한 팀원의 캘린더(members.calendar_email, 없으면 연결 계정 기본 캘린더)를 가져와 events 테이블과 맞춘다. (과거 30일 ~ 미래 180일) */
 export async function syncMemberCalendar(db: SupabaseClient, memberId: string): Promise<number> {
   const { data: cred } = await db
     .from('google_credentials')
@@ -176,6 +184,8 @@ export async function syncMemberCalendar(db: SupabaseClient, memberId: string): 
     .eq('member_id', memberId)
     .maybeSingle()
   if (!cred) return 0
+  const { data: m } = await db.from('members').select('calendar_email').eq('id', memberId).maybeSingle()
+  const calendarId = m?.calendar_email || 'primary'
 
   const accessToken = await googleAccessToken(await decrypt(cred.refresh_token_enc))
   const timeMin = new Date(Date.now() - 30 * 86400_000)
@@ -184,7 +194,7 @@ export async function syncMemberCalendar(db: SupabaseClient, memberId: string): 
   const items: GEvent[] = []
   let pageToken: string | undefined
   do {
-    const url = new URL('https://www.googleapis.com/calendar/v3/calendars/primary/events')
+    const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`)
     url.searchParams.set('singleEvents', 'true')
     url.searchParams.set('orderBy', 'startTime')
     url.searchParams.set('maxResults', '2500')
@@ -192,6 +202,9 @@ export async function syncMemberCalendar(db: SupabaseClient, memberId: string): 
     url.searchParams.set('timeMax', timeMax.toISOString())
     if (pageToken) url.searchParams.set('pageToken', pageToken)
     const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+    if (res.status === 404 || res.status === 403) {
+      throw new Error(`${calendarId} 캘린더를 읽을 수 없습니다. 연결한 구글 계정에 '모든 일정 세부정보 보기'로 공유됐는지 확인하세요.`)
+    }
     if (!res.ok) throw new Error(`캘린더 조회 실패 (${res.status})`)
     const body = await res.json()
     items.push(...(body.items ?? []))

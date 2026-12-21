@@ -19,7 +19,7 @@ export interface Api {
   remove(table: Table, id: string): Promise<void>
   subscribe(onChange: () => void): () => void
   syncCalendars(): Promise<void>
-  startCalendarConnect(): Promise<string>
+  startCalendarConnect(calendarId: string): Promise<string>
   confirmCalendar(state: string): Promise<{ count: number; email: string }>
   disconnectCalendar(): Promise<void>
 }
@@ -93,8 +93,8 @@ const supabaseApi: Api = {
   async syncCalendars() {
     await callFunction('calendar-sync', {})
   },
-  async startCalendarConnect() {
-    const r = await callFunction<{ url: string }>('google-connect', { action: 'start' })
+  async startCalendarConnect(calendarId) {
+    const r = await callFunction<{ url: string }>('google-connect', { action: 'start', calendar_id: calendarId })
     if (!/^https:\/\/accounts\.google\.com\//.test(r.url)) throw new Error('잘못된 연결 주소입니다.')
     return r.url
   },
