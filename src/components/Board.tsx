@@ -194,11 +194,20 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return ws.tasks.filter((t) => {
+    const list = ws.tasks.filter((t) => {
       if (assignee === 'none' && t.assignee_id) return false
       if (assignee !== 'all' && assignee !== 'none' && t.assignee_id !== assignee) return false
       if (q && !t.title.toLowerCase().includes(q) && !t.description.toLowerCase().includes(q)) return false
       return true
+    })
+    // 마감일 가까운 순(지난 것 포함)으로 위에 표시, 마감일 없는 업무는 아래. 같은 날짜끼리는 끌어놓은 순서 유지
+    return [...list].sort((x, y) => {
+      if (x.due_date !== y.due_date) {
+        if (!x.due_date) return 1
+        if (!y.due_date) return -1
+        return x.due_date < y.due_date ? -1 : 1
+      }
+      return x.position - y.position
     })
   }, [ws.tasks, assignee, query])
 
