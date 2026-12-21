@@ -36,11 +36,11 @@ function MemberModal({ ws, member, onClose }: { ws: Workspace; member: Member | 
       <Field label="이름">
         <input value={name} maxLength={50} autoFocus onChange={(e) => setName(e.target.value)} placeholder="홍길동" />
       </Field>
-      <Field label="구글 이메일 (로그인·캘린더 연동용)">
-        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@goorm.io" />
+      <Field label="로그인용 구글 이메일 (개인 gmail 가능)">
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@gmail.com" />
       </Field>
       {!emailOk && <p className="hint error">이메일 형식을 확인해 주세요.</p>}
-      <p className="hint">여기 등록된 이메일의 구글 계정만 대시보드에 로그인할 수 있어요. 이메일을 비워 두면 담당자 지정용으로만 쓰입니다.</p>
+      <p className="hint">여기 등록된 이메일의 구글 계정만 대시보드에 로그인할 수 있어요. 이메일을 비워 두면 담당자 지정용으로만 쓰입니다. 캘린더는 본인이 로그인 후 ‘캘린더’ 탭에서 goorm.io 계정으로 따로 연결해요.</p>
       <Field label="권한">
         <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
           <option value="member">팀원 — 업무·일정 편집</option>
@@ -137,7 +137,9 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
                   <td className={'num' + (s?.overdue ? ' danger' : '')}>{s?.overdue ?? 0}</td>
                   <td>
                     {m.calendar_connected ? (
-                      <span className="status ok" title={m.calendar_synced_at ? `마지막 동기화 ${new Date(m.calendar_synced_at).toLocaleString('ko-KR')}` : ''}>● 연결됨</span>
+                      <span className="status ok" title={m.calendar_synced_at ? `마지막 동기화 ${new Date(m.calendar_synced_at).toLocaleString('ko-KR')}` : ''}>
+                        ● 연결됨{m.calendar_email && <span className="muted small"> ({m.calendar_email})</span>}
+                      </span>
                     ) : m.calendar_error ? (
                       <span className="status err" title={m.calendar_error}>● 오류</span>
                     ) : (

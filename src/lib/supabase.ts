@@ -9,8 +9,6 @@ export const supabase = DEMO_MODE
   ? null
   : createClient(url!, key!, { auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true } })
 
-export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.readonly'
-
 export function appUrl(): string {
   return window.location.origin + import.meta.env.BASE_URL
 }

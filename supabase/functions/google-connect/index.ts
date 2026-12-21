@@ -1,12 +1,11 @@
-// 팀원이 자기 구글 캘린더를 연결/해제한다.
-// - 브라우저가 받은 refresh token을 서버에서 검증(본인 계정인지)한 뒤 암호화해 저장
-// - 토큰은 다시는 브라우저로 내보내지 않는다
+// 팀원이 구글 캘린더(goorm.io 계정)를 연결/해제한다.
+// - start: 1회용 state를 만들고 구글 동의 화면 주소를 돌려준다
+// - 동의 후 구글 → google-oauth-callback 함수로 바로 돌아오므로, 토큰은 브라우저를 거치지 않는다
 import {
+  CALENDAR_DOMAINS,
+  CALLBACK_URL,
   adminClient,
   corsHeaders,
-  encrypt,
-  googleAccessToken,
-  googleEmail,
   json,
   markSyncError,
   requireMember,
@@ -19,38 +18,68 @@ Deno.serve(async (req) => {
 
   const db = adminClient()
   const member = await requireMember(req, db)
-  if (!member || !member.email) return json(req, { error: '등록된 팀원만 사용할 수 있습니다.' }, 403)
+  if (!member) return json(req, { error: '등록된 팀원만 사용할 수 있습니다.' }, 403)
 
   const body = await req.json().catch(() => ({}))
 
   if (body.action === 'disconnect') {
     await db.from('google_credentials').delete().eq('member_id', member.id)
     await db.from('events').delete().eq('member_id', member.id).eq('source', 'google')
-    await db.from('members').update({ calendar_connected: false, calendar_error: null }).eq('id', member.id)
+    await db
+      .from('members')
+      .update({ calendar_connected: false, calendar_error: null, calendar_email: null })
+      .eq('id', member.id)
     return json(req, { ok: true })
   }
 
-  const refreshToken = typeof body.refresh_token === 'string' ? body.refresh_token : ''
-  if (!refreshToken || refreshToken.length > 2048) return json(req, { error: '잘못된 요청입니다.' }, 400)
+  if (body.action === 'start') {
+    // 오래된 state 정리 후 새로 발급
+    await db.from('oauth_states').delete().lt('expires_at', new Date().toISOString())
+    const { data: state, error } = await db.from('oauth_states').insert({ member_id: member.id }).select('id').single()
+    if (error || !state) return json(req, { error: '연결을 시작하지 못했습니다.' }, 500)
 
-  try {
-    // 토큰이 실제로 "로그인한 본인" 구글 계정의 것인지 확인 (남의 캘린더 연결 방지)
-    const accessToken = await googleAccessToken(refreshToken)
-    const email = await googleEmail(accessToken)
-    if (email !== member.email) {
-      return json(req, { error: '팀원으로 등록된 이메일과 다른 구글 계정입니다.' }, 403)
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
+    url.searchParams.set('client_id', Deno.env.get('GOOGLE_CLIENT_ID') ?? '')
+    url.searchParams.set('redirect_uri', CALLBACK_URL)
+    url.searchParams.set('response_type', 'code')
+    url.searchParams.set('scope', 'openid email https://www.googleapis.com/auth/calendar.readonly')
+    url.searchParams.set('access_type', 'offline')
+    url.searchParams.set('prompt', 'consent select_account')
+    url.searchParams.set('include_granted_scopes', 'true')
+    url.searchParams.set('state', state.id)
+    if (CALENDAR_DOMAINS.length === 1) url.searchParams.set('hd', CALENDAR_DOMAINS[0])
+    return json(req, { url: url.toString() })
+  }
+
+  if (body.action === 'confirm') {
+    // 구글 동의를 마친 요청이 '지금 로그인한 본인'이 시작한 것인지 확인 후 확정
+    const stateId = typeof body.state === 'string' ? body.state : ''
+    const { data: state } = await db
+      .from('oauth_states')
+      .delete()
+      .eq('id', stateId)
+      .eq('member_id', member.id)
+      .eq('completed', true)
+      .select('google_email, refresh_token_enc, expires_at')
+      .maybeSingle()
+    if (!state || new Date(state.expires_at).getTime() < Date.now()) {
+      return json(req, { error: '연결 요청이 만료되었거나 본인이 시작한 요청이 아닙니다.' }, 403)
     }
     await db.from('google_credentials').upsert({
       member_id: member.id,
-      google_email: email,
-      refresh_token_enc: await encrypt(refreshToken),
+      google_email: state.google_email,
+      refresh_token_enc: state.refresh_token_enc,
       updated_at: new Date().toISOString(),
     })
-    const count = await syncMemberCalendar(db, member.id)
-    return json(req, { ok: true, count })
-  } catch (err) {
-    await markSyncError(db, member.id, err)
-    console.error('google-connect failed', member.id, err instanceof Error ? err.message : err)
-    return json(req, { error: '캘린더 연결에 실패했습니다. 다시 시도해 주세요.' }, 500)
+    await db.from('members').update({ calendar_email: state.google_email }).eq('id', member.id)
+    try {
+      const count = await syncMemberCalendar(db, member.id)
+      return json(req, { ok: true, count, email: state.google_email })
+    } catch (err) {
+      await markSyncError(db, member.id, err)
+      return json(req, { error: err instanceof Error ? err.message : '동기화 실패' }, 500)
+    }
   }
+
+  return json(req, { error: '잘못된 요청입니다.' }, 400)
 })

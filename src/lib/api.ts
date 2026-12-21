@@ -19,7 +19,8 @@ export interface Api {
   remove(table: Table, id: string): Promise<void>
   subscribe(onChange: () => void): () => void
   syncCalendars(): Promise<void>
-  connectCalendar(refreshToken: string): Promise<number>
+  startCalendarConnect(): Promise<string>
+  confirmCalendar(state: string): Promise<{ count: number; email: string }>
   disconnectCalendar(): Promise<void>
 }
 
@@ -92,9 +93,13 @@ const supabaseApi: Api = {
   async syncCalendars() {
     await callFunction('calendar-sync', {})
   },
-  async connectCalendar(refreshToken) {
-    const r = await callFunction<{ count: number }>('google-connect', { refresh_token: refreshToken })
-    return r.count
+  async startCalendarConnect() {
+    const r = await callFunction<{ url: string }>('google-connect', { action: 'start' })
+    if (!/^https:\/\/accounts\.google\.com\//.test(r.url)) throw new Error('잘못된 연결 주소입니다.')
+    return r.url
+  },
+  async confirmCalendar(state) {
+    return callFunction<{ count: number; email: string }>('google-connect', { action: 'confirm', state })
   },
   async disconnectCalendar() {
     await callFunction('google-connect', { action: 'disconnect' })
@@ -109,9 +114,9 @@ function seed(): Snapshot {
   const now = new Date().toISOString()
   const d = (offset: number) => new Date(Date.now() + offset * 86400_000).toISOString().slice(0, 10)
   const members: Member[] = [
-    { id: 'm1', name: '관리자(나)', email: 'demo@example.com', role: 'admin', color: '#4f46e5', calendar_connected: true, calendar_synced_at: now, calendar_error: null, created_at: now },
-    { id: 'm2', name: '김팀원', email: 'kim@example.com', role: 'member', color: '#059669', calendar_connected: false, calendar_synced_at: null, calendar_error: null, created_at: now },
-    { id: 'm3', name: '이팀원', email: 'lee@example.com', role: 'member', color: '#d97706', calendar_connected: false, calendar_synced_at: null, calendar_error: null, created_at: now },
+    { id: 'm1', name: '관리자(나)', email: 'demo@example.com', role: 'admin', color: '#4f46e5', calendar_connected: true, calendar_synced_at: now, calendar_error: null, calendar_email: 'demo@goorm.io', created_at: now },
+    { id: 'm2', name: '김팀원', email: 'kim@example.com', role: 'member', color: '#059669', calendar_connected: false, calendar_synced_at: null, calendar_error: null, calendar_email: null, created_at: now },
+    { id: 'm3', name: '이팀원', email: 'lee@example.com', role: 'member', color: '#d97706', calendar_connected: false, calendar_synced_at: null, calendar_error: null, calendar_email: null, created_at: now },
   ]
   const columns: BoardColumn[] = [
     { id: 'c1', name: '진행 전', color: '#64748b', position: 1000 },
@@ -192,8 +197,11 @@ const demoApi: Api = {
   async syncCalendars() {
     await new Promise((r) => setTimeout(r, 400))
   },
-  async connectCalendar() {
-    return 0
+  async startCalendarConnect(): Promise<string> {
+    throw new Error('데모 모드에서는 구글 연결을 할 수 없어요.')
+  },
+  async confirmCalendar() {
+    return { count: 0, email: '' }
   },
   async disconnectCalendar() {},
 }

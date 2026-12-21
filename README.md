@@ -15,54 +15,44 @@
 | 로그인·DB·실시간 | Supabase (Google 로그인, Postgres) | 무료 플랜 |
 | 캘린더 동기화 | Supabase Edge Function + Google Calendar API(읽기 전용) | 무료 |
 
+## 계정 구조
+
+- **대시보드 로그인**: 각자 쓰는 구글 계정(개인 gmail 가능). 관리자가 `팀원·현황`에 등록한 이메일만 로그인 가능.
+- **캘린더 연동**: 로그인과 별개로 `캘린더 → goorm.io 캘린더 연결`. **goorm.io 계정만** 연결 가능(서버에서 도메인 검사).
+
 ## 보안 설계
 
-1. **초대된 사람만 접속**: 구글 로그인만 허용하고, `팀원` 목록에 등록된 이메일만 데이터 접근 가능(DB 행 단위 보안정책 RLS). Auth Hook으로 미등록 이메일은 가입 자체를 차단.
+1. **초대된 사람만 접속**: 등록된 이메일만 데이터 접근 가능(DB 행 단위 보안정책 RLS). Auth Hook으로 미등록 이메일은 가입 자체 차단.
 2. **권한 분리**: 팀원·섹션 구성 변경은 관리자만. 업무·일정은 팀원 모두. 마지막 관리자는 삭제/강등 불가.
-3. **구글 토큰 보호**: 캘린더 접근 토큰은 서버에서 **본인 계정인지 검증 후 AES-256-GCM 암호화**해 저장. 브라우저로는 절대 다시 나가지 않음. 권한은 `calendar.readonly`(읽기 전용).
-4. **개인정보 최소화**: 구글의 '비공개' 일정은 제목·내용 없이 "바쁨"으로만 저장. 거절한 일정은 가져오지 않음.
-5. **브라우저 보안정책(CSP)**: 배포 화면은 자기 Supabase 외 다른 곳으로 통신 불가. 검색엔진 노출 차단.
-6. 동기화 서버 함수는 팀원 로그인 토큰 또는 크론 비밀키로만 호출 가능. CORS는 배포 주소만 허용.
+3. **구글 토큰 보호**: 캘린더 연결은 서버(Edge Function)가 직접 구글과 주고받아 **토큰이 브라우저를 거치지 않음**. AES-256-GCM 암호화 저장, 암호화 키는 DB Vault에서 생성·보관. 권한은 `calendar.readonly`(읽기 전용).
+4. **연결 위조 방지**: 1회용 state + "대시보드에 로그인한 본인"의 확인을 거쳐야 연결 확정. 남이 보낸 링크로 다른 사람 캘린더가 붙지 않음.
+5. **개인정보 최소화**: 구글 '비공개' 일정은 "바쁨"으로만 저장. 거절한 일정은 가져오지 않음.
+6. **브라우저 보안정책(CSP)**, 검색엔진 노출 차단, 서버 함수 CORS는 배포 주소만 허용, 정기 동기화는 Vault의 비밀키로만 호출 가능.
 
-> 브라우저에 들어가는 `VITE_SUPABASE_ANON_KEY`는 공개용 키입니다. 데이터 보호는 RLS가 담당하므로 노출돼도 안전합니다. **service_role 키는 절대 프론트/깃허브에 넣지 마세요.**
+> `VITE_SUPABASE_ANON_KEY`는 공개용 키입니다. 데이터 보호는 RLS가 담당합니다. **service_role 키는 절대 프론트/깃허브에 넣지 마세요.**
 
 ---
 
-## 설정 순서 (최초 1회)
+## 현재 배포 정보
+- 대시보드: https://hwang-john.github.io/team-dashboard/
+- Supabase 프로젝트: `team-dashboard` (ref `bjctlidlbtzzpwstofjy`, 서울)
+- 30분마다 자동 동기화(pg_cron) 설정 완료
 
-### 1. Supabase
-1. 새 프로젝트 생성 (리전: Seoul `ap-northeast-2`)
-2. SQL Editor에서 `supabase/migrations/0001_init.sql` 실행
-3. 첫 관리자 등록:
-   ```sql
-   insert into public.members (name, email, role) values ('내 이름', 'me@goorm.io', 'admin');
-   ```
-4. Authentication → Hooks → **Before User Created** → Postgres 함수 `public.hook_before_user_created` 연결
-5. Authentication → Sign In / Providers: Email 끄기, **Google 켜기** (2번에서 만든 Client ID/Secret 입력)
-6. Authentication → URL Configuration: Site URL과 Redirect URL에 배포 주소(`https://<깃허브아이디>.github.io/<레포이름>/`) 추가
+## 남은 설정 (최초 1회)
 
-### 2. Google Cloud (OAuth)
-1. [console.cloud.google.com](https://console.cloud.google.com) → 새 프로젝트
-2. API 및 서비스 → 라이브러리 → **Google Calendar API** 사용 설정
-3. OAuth 동의 화면 → 사용자 유형 **내부(Internal)** (회사 Google Workspace 계정만 사용 가능, 검수 불필요) → 범위에 `calendar.readonly` 추가
-4. 사용자 인증 정보 → OAuth 클라이언트 ID(웹 애플리케이션)
-   - 승인된 리디렉션 URI: `https://<PROJECT_REF>.supabase.co/auth/v1/callback`
+### Google Cloud (개인 계정, 조직 없음)
+1. 새 프로젝트 → **Google Calendar API** 사용 설정
+2. OAuth 동의 화면: 사용자 유형 **외부** → 범위 `calendar.readonly` 추가 → **앱 게시(프로덕션)**
+   - "테스트" 상태로 두면 캘린더 연결이 7일마다 끊깁니다. 미검수 앱 경고는 팀원이 처음 연결할 때 "고급 → 계속"으로 넘어가면 됩니다(100명까지).
+3. OAuth 클라이언트 ID(웹) → 승인된 리디렉션 URI 2개:
+   - `https://bjctlidlbtzzpwstofjy.supabase.co/auth/v1/callback` (로그인)
+   - `https://bjctlidlbtzzpwstofjy.supabase.co/functions/v1/google-oauth-callback` (캘린더)
 
-### 3. 서버 함수 배포
-```bash
-npx supabase login
-npx supabase link --project-ref <PROJECT_REF>
-npx supabase secrets set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... \
-  TOKEN_ENC_KEY=$(openssl rand -base64 32) CRON_SECRET=$(openssl rand -hex 32) \
-  ALLOWED_ORIGINS=https://<깃허브아이디>.github.io
-npx supabase functions deploy google-connect calendar-sync
-```
-그다음 `supabase/setup/cron.sql`의 값을 채워 SQL Editor에서 실행(30분 자동 동기화).
-
-### 4. GitHub Pages
-1. 레포 Settings → Pages → Source: **GitHub Actions**
-2. Settings → Secrets and variables → Actions → **Variables**에 `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` 추가
-3. main 브랜치에 push 하면 자동 배포
+### Supabase 대시보드
+1. Authentication → Sign In / Providers: **Google 켜기**(위 Client ID/Secret), Email 가입 끄기
+2. Authentication → URL Configuration: Site URL / Redirect URL = `https://hwang-john.github.io/team-dashboard/`
+3. Authentication → Hooks → **Before User Created** → `public.hook_before_user_created`
+4. Edge Functions → Secrets: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`
 
 ## 로컬 개발
 ```bash
@@ -73,5 +63,5 @@ npm run dev     # .env 없으면 '데모 모드'(브라우저에만 저장)로 �
 
 ## 사용 팁
 - 팀원 추가: **팀원·현황 → + 팀원 추가** (구글 이메일 입력 → 그 사람이 로그인 가능해짐)
-- 구글 캘린더 연동: 각 팀원이 로그인 후 **캘린더 → 구글 캘린더 연결** 1회
+- 캘린더 연동: 각 팀원이 로그인 후 **캘린더 → goorm.io 캘린더 연결** 1회
 - ‘완료’가 이름에 들어간 섹션은 완료로 취급(업무량·마감 알림에서 제외)

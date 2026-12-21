@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { DEMO_MODE, appUrl, supabase } from './lib/supabase'
 import { api } from './lib/api'
@@ -14,7 +14,6 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'calendar', label: '캘린더' },
   { id: 'members', label: '팀원 · 현황' },
 ]
-const CONNECT_FLAG = 'td-connect-calendar'
 
 function initialTab(): Tab {
   const h = window.location.hash.replace('#', '')
@@ -84,21 +83,6 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s)
       setAuthReady(true)
-      const rt = s?.provider_refresh_token
-      const flag = Number(sessionStorage.getItem(CONNECT_FLAG) ?? 0)
-      if (rt && flag && Date.now() - flag < 10 * 60_000) {
-        sessionStorage.removeItem(CONNECT_FLAG)
-        setTab('calendar')
-        // 콜백 안에서 바로 supabase 호출 시 교착이 생길 수 있어 다음 틱으로 미룬다
-        setTimeout(() => {
-          setNotice('구글 캘린더를 연결하는 중…')
-          api
-            .connectCalendar(rt)
-            .then((n) => setNotice(`구글 캘린더 연결 완료! 일정 ${n}개를 가져왔어요.`))
-            .catch((e) => setNotice(e instanceof Error ? e.message : '연결 실패'))
-            .finally(() => setTimeout(() => setNotice(null), 6000))
-        }, 0)
-      }
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -106,6 +90,29 @@ export default function App() {
   useEffect(() => {
     window.history.replaceState(null, '', '#' + tab)
   }, [tab])
+
+  // 구글 캘린더 동의 후 돌아왔을 때: 로그인한 본인이 연결을 확정
+  const [calendarReturn] = useState(() => {
+    const p = new URLSearchParams(window.location.search)
+    return { state: p.get('calendar_state'), error: p.get('calendar_error') }
+  })
+  const calendarHandled = useRef(false)
+  useEffect(() => {
+    if (!session || calendarHandled.current) return
+    calendarHandled.current = true
+    if (calendarReturn.error) {
+      setTab('calendar')
+      setNotice(calendarReturn.error)
+    } else if (calendarReturn.state && /^[0-9a-f-]{36}$/i.test(calendarReturn.state)) {
+      setTab('calendar')
+      setNotice('구글 캘린더를 연결하는 중…')
+      api
+        .confirmCalendar(calendarReturn.state)
+        .then((r) => setNotice(`${r.email} 캘린더 연결 완료! 일정 ${r.count}개를 가져왔어요.`))
+        .catch((e) => setNotice(e instanceof Error ? e.message : '연결 실패'))
+    } else return
+    setTimeout(() => setNotice(null), 10000)
+  }, [session, calendarReturn])
 
   const signedIn = DEMO_MODE || !!session
   const ws = useWorkspace(signedIn)

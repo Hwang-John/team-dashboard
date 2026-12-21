@@ -1,10 +1,18 @@
-// 서버 함수 공통 유틸: CORS, 인증, 토큰 암호화, 구글 API
+// 서버 함수 공통 유틸: 설정, CORS, 인증, 토큰 암호화, 구글 API
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 
-const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? '')
+// ---------- 공개 설정값 (비밀 아님) ----------
+export const APP_URL = Deno.env.get('APP_URL') ?? 'https://hwang-john.github.io/team-dashboard/'
+const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? 'https://hwang-john.github.io,http://localhost:5179')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
+/** 캘린더로 연결 가능한 구글 계정 도메인 (비우면 제한 없음) */
+export const CALENDAR_DOMAINS = (Deno.env.get('CALENDAR_ALLOWED_DOMAINS') ?? 'goorm.io')
+  .split(',')
+  .map((s) => s.trim().toLowerCase())
+  .filter(Boolean)
+export const CALLBACK_URL = `${Deno.env.get('SUPABASE_URL')}/functions/v1/google-oauth-callback`
 
 export function corsHeaders(req: Request): HeadersInit {
   const origin = req.headers.get('origin') ?? ''
@@ -48,20 +56,31 @@ export async function requireMember(req: Request, db: SupabaseClient): Promise<M
   return member ?? null
 }
 
+// ---------- 서버 비밀값 (DB Vault에서 읽음, service_role 전용) ----------
+let secretsCache: Record<string, string> | null = null
+async function serverSecrets(): Promise<Record<string, string>> {
+  if (secretsCache) return secretsCache
+  const { data, error } = await adminClient().rpc('get_server_secrets')
+  if (error || !data) throw new Error('server secrets unavailable')
+  secretsCache = data as Record<string, string>
+  return secretsCache
+}
+
 /** 크론(정기 동기화) 호출 여부: 비밀 헤더를 상수시간 비교 */
-export function isCronCall(req: Request): boolean {
-  const expected = Deno.env.get('CRON_SECRET') ?? ''
+export async function isCronCall(req: Request): Promise<boolean> {
   const got = req.headers.get('x-cron-secret') ?? ''
-  if (!expected || expected.length < 32 || got.length !== expected.length) return false
+  if (!got) return false
+  const expected = (await serverSecrets()).calendar_cron_secret ?? ''
+  if (expected.length < 32 || got.length !== expected.length) return false
   let diff = 0
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ got.charCodeAt(i)
   return diff === 0
 }
 
-// ---------- AES-GCM 암호화 (TOKEN_ENC_KEY: base64 32바이트) ----------
+// ---------- AES-GCM 암호화 (키: Vault의 token_enc_key) ----------
 async function encKey(): Promise<CryptoKey> {
-  const raw = Uint8Array.from(atob(Deno.env.get('TOKEN_ENC_KEY') ?? ''), (c) => c.charCodeAt(0))
-  if (raw.length !== 32) throw new Error('TOKEN_ENC_KEY must be 32 bytes (base64)')
+  const raw = Uint8Array.from(atob((await serverSecrets()).token_enc_key ?? ''), (c) => c.charCodeAt(0))
+  if (raw.length !== 32) throw new Error('token_enc_key must be 32 bytes (base64)')
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u))
@@ -100,6 +119,29 @@ export async function googleAccessToken(refreshToken: string): Promise<string> {
     throw new GoogleAuthError(body.error === 'invalid_grant' ? '연결이 만료되었습니다. 다시 연결해 주세요.' : '구글 인증 실패')
   }
   return body.access_token as string
+}
+
+/** 구글 인증 코드 → refresh token 교환 */
+export async function exchangeCode(code: string): Promise<{ refreshToken: string; accessToken: string }> {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: Deno.env.get('GOOGLE_CLIENT_ID') ?? '',
+      client_secret: Deno.env.get('GOOGLE_CLIENT_SECRET') ?? '',
+      code,
+      grant_type: 'authorization_code',
+      redirect_uri: CALLBACK_URL,
+    }),
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok || !body.access_token) throw new Error('구글 인증 코드 교환 실패')
+  if (!body.refresh_token) throw new Error('구글이 오프라인 권한을 주지 않았습니다. 다시 시도해 주세요.')
+  const scopes = String(body.scope ?? '').split(' ')
+  if (!scopes.includes('https://www.googleapis.com/auth/calendar.readonly')) {
+    throw new Error('캘린더 읽기 권한에 동의하지 않았습니다. 다시 연결하면서 체크해 주세요.')
+  }
+  return { refreshToken: body.refresh_token, accessToken: body.access_token }
 }
 
 export async function googleEmail(accessToken: string): Promise<string | null> {
@@ -215,6 +257,7 @@ export async function markSyncError(db: SupabaseClient, memberId: string, err: u
   const patch: Record<string, unknown> = { calendar_error: message.slice(0, 300) }
   if (err instanceof GoogleAuthError) {
     patch.calendar_connected = false
+    patch.calendar_email = null
     await db.from('google_credentials').delete().eq('member_id', memberId)
   }
   await db.from('members').update(patch).eq('id', memberId)

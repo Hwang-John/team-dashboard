@@ -11,6 +11,7 @@ export interface Member {
   calendar_connected: boolean
   calendar_synced_at: string | null
   calendar_error: string | null
+  calendar_email: string | null
   created_at: string
 }
 

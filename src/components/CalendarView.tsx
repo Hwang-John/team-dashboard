@@ -10,7 +10,6 @@ import type { Workspace } from '../hooks/useWorkspace'
 import type { CalEvent, EventCategory, Member } from '../types'
 import { CATEGORY_LABEL } from '../types'
 import { api } from '../lib/api'
-import { CALENDAR_SCOPE, DEMO_MODE, appUrl, supabase } from '../lib/supabase'
 import { Field, Modal } from './ui'
 
 const CATEGORY_ICON: Record<EventCategory, string> = { vacation: '🌴', work: '💼', meeting: '👥', other: '📌' }
@@ -193,17 +192,11 @@ export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
   const onDateClick = (arg: DateClickArg) => setDraft({ event: null, date: arg.date })
 
   const connect = async () => {
-    if (DEMO_MODE || !supabase) return ws.showError('데모 모드에서는 구글 연결을 할 수 없어요.')
-    sessionStorage.setItem('td-connect-calendar', String(Date.now()))
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: appUrl(),
-        scopes: CALENDAR_SCOPE,
-        queryParams: { access_type: 'offline', prompt: 'consent', login_hint: me.email ?? '' },
-      },
-    })
-    if (error) ws.showError(error.message)
+    try {
+      window.location.href = await api.startCalendarConnect()
+    } catch (e) {
+      ws.showError(e instanceof Error ? e.message : '연결을 시작하지 못했습니다.')
+    }
   }
   const disconnect = async () => {
     if (!confirm('내 구글 캘린더 연결을 해제할까요? 가져온 일정도 대시보드에서 삭제됩니다.')) return
@@ -225,13 +218,14 @@ export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
           {me.calendar_connected ? (
             <>
               <p className="status ok">● 연결됨</p>
+              {me.calendar_email && <p className="muted small">{me.calendar_email}</p>}
               <button className="btn small" onClick={disconnect}>연결 해제</button>
             </>
           ) : (
             <>
               {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
-              <p className="hint">연결하면 내 구글 캘린더 일정이 팀 캘린더에 자동으로 합쳐져요. 비공개 일정은 ‘바쁨’으로만 표시됩니다.</p>
-              <button className="btn primary small" onClick={connect}>구글 캘린더 연결</button>
+              <p className="hint">회사(goorm.io) 구글 계정을 연결하면 그 캘린더 일정이 팀 캘린더에 자동으로 합쳐져요. 비공개 일정은 ‘바쁨’으로만 표시됩니다.</p>
+              <button className="btn primary small" onClick={connect}>goorm.io 캘린더 연결</button>
             </>
           )}
           <hr />

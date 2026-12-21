@@ -7,7 +7,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json(req, { error: 'method not allowed' }, 405)
 
   const db = adminClient()
-  if (!isCronCall(req)) {
+  if (!(await isCronCall(req))) {
     const member = await requireMember(req, db)
     if (!member) return json(req, { error: '등록된 팀원만 사용할 수 있습니다.' }, 403)
   }
