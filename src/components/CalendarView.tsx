@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import FullCalendar from '@fullcalendar/react'
 import dayGridPlugin from '@fullcalendar/daygrid'
 import timeGridPlugin from '@fullcalendar/timegrid'
@@ -10,7 +10,11 @@ import type { Workspace } from '../hooks/useWorkspace'
 import type { CalEvent, EventCategory, Member } from '../types'
 import { CATEGORY_LABEL } from '../types'
 import { api } from '../lib/api'
-import { Field, Modal } from './ui'
+import { Avatar, Field, Modal } from './ui'
+import { isDoneColumn } from '../lib/archive'
+import { useIsMobile } from '../hooks/useIsMobile'
+import { PageHeader } from './shell'
+import { IconChevronLeft, IconChevronRight, IconPlus, IconSettings, IconSync } from './icons'
 
 const CATEGORY_ICON: Record<EventCategory, string> = { vacation: '🌴', work: '💼', meeting: '👥', other: '📌' }
 
@@ -128,69 +132,21 @@ function EventModal({ ws, me, draft, onClose }: { ws: Workspace; me: Member; dra
   )
 }
 
-export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
-  const [hiddenMembers, setHiddenMembers] = useState<Set<string>>(new Set())
-  const [hiddenCats, setHiddenCats] = useState<Set<EventCategory>>(new Set())
-  const [showDue, setShowDue] = useState(true)
-  const [draft, setDraft] = useState<Draft | null>(null)
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토']
+const fmtTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate())
+const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+
+type Filters = {
+  hiddenMembers: Set<string>
+  hiddenCats: Set<EventCategory>
+  showDue: boolean
+}
+
+/** 구글 캘린더 연결 안내 + 동기화 (데스크톱 사이드, 모바일 설정 시트 공통) */
+function ConnectPanel({ ws, me }: { ws: Workspace; me: Member }) {
   const [syncing, setSyncing] = useState(false)
-  const memberMap = useMemo(() => new Map(ws.members.map((m) => [m.id, m])), [ws.members])
-
-  const toggle = <T,>(set: Set<T>, v: T) => {
-    const n = new Set(set)
-    if (n.has(v)) n.delete(v)
-    else n.add(v)
-    return n
-  }
-
-  const events: EventInput[] = useMemo(() => {
-    const list: EventInput[] = ws.events
-      .filter((e) => !(e.member_id && hiddenMembers.has(e.member_id)) && !hiddenCats.has(e.category))
-      .map((e) => {
-        const m = e.member_id ? memberMap.get(e.member_id) : undefined
-        const color = m?.color ?? '#475569'
-        return {
-          id: e.id,
-          title: `${CATEGORY_ICON[e.category]} ${m ? m.name + ' · ' : ''}${e.title}`,
-          start: e.start_at,
-          end: e.end_at,
-          allDay: e.all_day,
-          backgroundColor: e.category === 'vacation' ? color : color + '22',
-          borderColor: color,
-          textColor: e.category === 'vacation' ? '#fff' : '#0f172a',
-          classNames: [e.source === 'google' ? 'ev-google' : 'ev-manual', `ev-${e.category}`],
-          extendedProps: { kind: 'event' },
-        }
-      })
-    if (showDue) {
-      for (const t of ws.tasks) {
-        if (!t.due_date || (t.assignee_id && hiddenMembers.has(t.assignee_id))) continue
-        const col = ws.columns.find((c) => c.id === t.column_id)
-        if (col && /완료|done/i.test(col.name)) continue
-        const m = t.assignee_id ? memberMap.get(t.assignee_id) : undefined
-        list.push({
-          id: 'task:' + t.id,
-          title: `⏰ ${t.title}${m ? ' (' + m.name + ')' : ''}`,
-          start: t.due_date,
-          allDay: true,
-          backgroundColor: '#fff',
-          borderColor: '#dc2626',
-          textColor: '#b91c1c',
-          classNames: ['ev-due'],
-          extendedProps: { kind: 'task' },
-        })
-      }
-    }
-    return list
-  }, [ws.events, ws.tasks, ws.columns, hiddenMembers, hiddenCats, showDue, memberMap])
-
-  const onEventClick = (arg: EventClickArg) => {
-    if (arg.event.extendedProps.kind === 'task') return
-    const ev = ws.events.find((e) => e.id === arg.event.id)
-    if (ev) setDraft({ event: ev, date: new Date(ev.start_at) })
-  }
-  const onDateClick = (arg: DateClickArg) => setDraft({ event: null, date: arg.date })
-
   const [goormEmail, setGoormEmail] = useState(me.calendar_email ?? localStorage.getItem('td-goorm-email') ?? '')
   const goormOk = /^[^@\s]+@goorm\.io$/i.test(goormEmail.trim())
   const connect = async () => {
@@ -211,91 +167,352 @@ export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
     await ws.run(() => api.syncCalendars())
     setSyncing(false)
   }
-
   const lastSync = ws.members.map((m) => m.calendar_synced_at).filter(Boolean).sort().pop()
 
   return (
-    <div className="page calendar-page">
-      <aside className="cal-side">
-        <div className="panel">
-          <h4>내 구글 캘린더</h4>
-          {me.calendar_connected ? (
-            <>
-              <p className="status ok">● 연결됨</p>
-              {me.calendar_email && <p className="muted small">{me.calendar_email}</p>}
-              {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
-              <button className="btn small" onClick={disconnect}>연결 해제</button>
-            </>
-          ) : (
-            <>
-              {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
-              <ol className="steps">
-                <li>
-                  회사 계정으로{' '}
-                  <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener noreferrer">구글 캘린더 설정</a> → 내 캘린더 → <b>특정 사용자와 공유</b>에{' '}
-                  <b>{me.email}</b> 추가, 권한 <b>‘모든 일정 세부정보 보기’</b>
-                </li>
-                <li>
-                  아래에 회사 이메일 입력
-                  <input className="mini-input" type="email" placeholder="name@goorm.io" value={goormEmail} onChange={(e) => setGoormEmail(e.target.value)} />
-                </li>
-                <li>
-                  연결 버튼 → <b>{me.email}</b> 계정 선택 → ‘캘린더 보기’ 체크 후 계속
-                </li>
-              </ol>
-              <button className="btn primary small" onClick={connect} disabled={!goormOk}>goorm 캘린더 연결</button>
-              <p className="hint">비공개 일정은 ‘바쁨’으로만 표시돼요. 회사 캘린더에서 공유를 해제하면 언제든 끊을 수 있어요.</p>
-            </>
-          )}
-          <hr />
-          <button className="btn small" onClick={syncNow} disabled={syncing}>{syncing ? '동기화 중…' : '↻ 전체 지금 동기화'}</button>
-          {lastSync && <p className="muted small">마지막: {new Date(lastSync).toLocaleString('ko-KR')}</p>}
-        </div>
+    <div className="panel">
+      <h4>내 구글 캘린더</h4>
+      {me.calendar_connected ? (
+        <>
+          <p className="status ok">● 연결됨</p>
+          {me.calendar_email && <p className="muted small">{me.calendar_email}</p>}
+          {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
+          <button className="btn small" onClick={disconnect}>연결 해제</button>
+        </>
+      ) : (
+        <>
+          {me.calendar_error && <p className="hint error">{me.calendar_error}</p>}
+          <ol className="steps">
+            <li>
+              회사 계정으로{' '}
+              <a href="https://calendar.google.com/calendar/r/settings" target="_blank" rel="noopener noreferrer">구글 캘린더 설정</a> → 내 캘린더 → <b>특정 사용자와 공유</b>에{' '}
+              <b>{me.email}</b> 추가, 권한 <b>‘모든 일정 세부정보 보기’</b>
+            </li>
+            <li>
+              아래에 회사 이메일 입력
+              <input className="mini-input" type="email" placeholder="name@goorm.io" value={goormEmail} onChange={(e) => setGoormEmail(e.target.value)} />
+            </li>
+            <li>
+              연결 버튼 → <b>{me.email}</b> 계정 선택 → ‘캘린더 보기’ 체크 후 계속
+            </li>
+          </ol>
+          <button className="btn primary small" onClick={connect} disabled={!goormOk}>goorm 캘린더 연결</button>
+          <p className="hint">비공개 일정은 ‘바쁨’으로만 표시돼요. 회사 캘린더에서 공유를 해제하면 언제든 끊을 수 있어요.</p>
+        </>
+      )}
+      <hr />
+      <button className="btn small" onClick={syncNow} disabled={syncing}><IconSync size={14} /> {syncing ? '동기화 중…' : '전체 지금 동기화'}</button>
+      {lastSync && <p className="muted small">마지막: {new Date(lastSync).toLocaleString('ko-KR')}</p>}
+    </div>
+  )
+}
 
-        <div className="panel">
-          <h4>팀원</h4>
-          {ws.members.map((m) => (
-            <label key={m.id} className="check">
-              <input type="checkbox" checked={!hiddenMembers.has(m.id)} onChange={() => setHiddenMembers((s) => toggle(s, m.id))} />
-              <span className="dot" style={{ background: m.color }} /> {m.name}
-              {m.calendar_connected && <span className="g-badge" title="구글 캘린더 연결됨">G</span>}
-            </label>
-          ))}
-        </div>
+function KindPanel({ f, setF }: { f: Filters; setF: (f: Filters) => void }) {
+  return (
+    <div className="panel">
+      <h4>표시</h4>
+      {(Object.keys(CATEGORY_LABEL) as EventCategory[]).map((c) => (
+        <label key={c} className="check">
+          <input type="checkbox" checked={!f.hiddenCats.has(c)} onChange={() => setF({ ...f, hiddenCats: toggle(f.hiddenCats, c) })} />
+          {CATEGORY_ICON[c]} {CATEGORY_LABEL[c]}
+        </label>
+      ))}
+      <label className="check">
+        <input type="checkbox" checked={f.showDue} onChange={(e) => setF({ ...f, showDue: e.target.checked })} /> ⏰ 업무 마감일
+      </label>
+    </div>
+  )
+}
 
-        <div className="panel">
-          <h4>표시</h4>
-          {(Object.keys(CATEGORY_LABEL) as EventCategory[]).map((c) => (
-            <label key={c} className="check">
-              <input type="checkbox" checked={!hiddenCats.has(c)} onChange={() => setHiddenCats((s) => toggle(s, c))} />
-              {CATEGORY_ICON[c]} {CATEGORY_LABEL[c]}
-            </label>
-          ))}
-          <label className="check">
-            <input type="checkbox" checked={showDue} onChange={(e) => setShowDue(e.target.checked)} /> ⏰ 업무 마감일
-          </label>
-        </div>
-        <button className="btn primary" onClick={() => setDraft({ event: null, date: new Date(new Date().setHours(0, 0, 0, 0)) })}>+ 일정 추가</button>
-      </aside>
+function toggle<T>(set: Set<T>, v: T) {
+  const n = new Set(set)
+  if (n.has(v)) n.delete(v)
+  else n.add(v)
+  return n
+}
 
-      <div className="cal-main">
-        <FullCalendar
-          plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-          locale={koLocale}
-          initialView="dayGridMonth"
-          headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' }}
-          height="auto"
-          dayMaxEvents={4}
-          nowIndicator
-          dayCellContent={(arg) => arg.dayNumberText.replace('일', '')}
-          events={events}
-          eventClick={onEventClick}
-          dateClick={onDateClick}
-          eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
-        />
+/** 캘린더에 그릴 항목(일정 + 업무 마감일)을 하나의 모양으로 */
+type Item = {
+  key: string
+  start: Date
+  end: Date // 끝(포함 안 함). 종일은 다음날 0시
+  allDay: boolean
+  title: string
+  sub: string
+  color: string
+  tag: string
+  tagCls: string
+  event?: CalEvent
+}
+
+function useItems(ws: Workspace, f: Filters): Item[] {
+  return useMemo(() => {
+    const memberMap = new Map(ws.members.map((m) => [m.id, m]))
+    const list: Item[] = []
+    for (const e of ws.events) {
+      if ((e.member_id && f.hiddenMembers.has(e.member_id)) || f.hiddenCats.has(e.category)) continue
+      const m = e.member_id ? memberMap.get(e.member_id) : undefined
+      const start = new Date(e.start_at)
+      const end = new Date(e.end_at)
+      const lastDay = e.all_day ? addDays(end, -1) : end
+      const multi = !sameDay(start, lastDay)
+      const range = multi ? ` · ${start.getMonth() + 1}/${start.getDate()} – ${lastDay.getMonth() + 1}/${lastDay.getDate()}` : ''
+      list.push({
+        key: e.id, start, end: end > start ? end : new Date(start.getTime() + 1), allDay: e.all_day,
+        title: e.category === 'vacation' && m ? `${m.name} ${e.title}` : e.title,
+        sub: `${m?.name ?? '팀 전체'}${e.source === 'google' ? ' · 구글 캘린더' : ''}${range}`,
+        color: m?.color ?? '#475569', tag: CATEGORY_LABEL[e.category], tagCls: e.category, event: e,
+      })
+    }
+    if (f.showDue) {
+      for (const t of ws.tasks) {
+        if (!t.due_date || (t.assignee_id && f.hiddenMembers.has(t.assignee_id))) continue
+        const col = ws.columns.find((c) => c.id === t.column_id)
+        if (col && isDoneColumn(col)) continue
+        const m = t.assignee_id ? memberMap.get(t.assignee_id) : undefined
+        const start = new Date(t.due_date + 'T00:00:00')
+        list.push({
+          key: 'task:' + t.id, start, end: addDays(start, 1), allDay: true, title: t.title,
+          sub: `${m ? m.name + ' 담당' : '미배정'}${col ? ' · ' + col.name : ''}`,
+          color: m?.color ?? '#94a3b8', tag: '마감', tagCls: 'due',
+        })
+      }
+    }
+    // 종일(휴가 먼저) → 마감 → 시간순
+    const rank = (i: Item) => (i.tagCls === 'due' ? 1 : i.allDay ? (i.tagCls === 'vacation' ? 0 : 0.5) : 2)
+    return list.sort((a, b) => rank(a) - rank(b) || a.start.getTime() - b.start.getTime())
+  }, [ws.events, ws.tasks, ws.columns, ws.members, f])
+}
+
+function AgendaItem({ item, day, onOpen }: { item: Item; day: Date; onOpen: (e: CalEvent) => void }) {
+  const t = item.tagCls === 'due' ? ['마감', ''] : item.allDay ? ['종일', ''] : [sameDay(item.start, day) ? fmtTime(item.start) : '계속', sameDay(item.end, day) || item.end < addDays(day, 1) ? fmtTime(item.end) : '']
+  const body = (
+    <>
+      <span className="ag-time"><span>{t[0]}</span>{t[1] && <span>{t[1]}</span>}</span>
+      <span className="ag-dot" style={{ background: item.color }} />
+      <span className="ag-main"><b>{item.title}</b><span>{item.sub}</span></span>
+      <span className={'ag-tag ' + item.tagCls}>{item.tag}</span>
+    </>
+  )
+  const cls = 'ag-item' + (item.tagCls === 'vacation' ? ' vac' : '')
+  return item.event ? (
+    <button className={cls} onClick={() => onOpen(item.event!)}>{body}</button>
+  ) : (
+    <div className={cls + ' static'}>{body}</div>
+  )
+}
+
+function MobileCalendar({ ws, me, f, setF, onAdd, onOpen }: { ws: Workspace; me: Member; f: Filters; setF: (f: Filters) => void; onAdd: (d: Date) => void; onOpen: (e: CalEvent) => void }) {
+  const today = startOfDay(new Date())
+  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
+  const [sel, setSel] = useState(today)
+  const [view, setView] = useState<'month' | 'list'>(() => (localStorage.getItem('td-mcal-view') === 'list' ? 'list' : 'month'))
+  const [settings, setSettings] = useState(false)
+  const items = useItems(ws, f)
+  const touchX = useRef<number | null>(null)
+
+  const on = (d: Date) => {
+    const s = d.getTime()
+    const e = addDays(d, 1).getTime()
+    return items.filter((i) => i.start.getTime() < e && i.end.getTime() > s)
+  }
+  const changeView = (v: 'month' | 'list') => {
+    localStorage.setItem('td-mcal-view', v)
+    setView(v)
+  }
+  const goMonth = (delta: number) => {
+    const m = new Date(month.getFullYear(), month.getMonth() + delta, 1)
+    setMonth(m)
+    setSel(m.getFullYear() === today.getFullYear() && m.getMonth() === today.getMonth() ? today : m)
+  }
+  const goToday = () => {
+    setMonth(new Date(today.getFullYear(), today.getMonth(), 1))
+    setSel(today)
+  }
+
+  // 달력 칸: 일요일 시작, 앞뒤 달 날짜까지 채움
+  const first = addDays(month, -month.getDay())
+  const lastOfMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0)
+  const weeks = Math.ceil((month.getDay() + lastOfMonth.getDate()) / 7)
+  const cells = Array.from({ length: weeks * 7 }, (_, i) => addDays(first, i))
+
+  const dayBlock = (d: Date) => {
+    const list = on(d)
+    return (
+      <section key={d.toDateString()} className="agenda-day">
+        <h2>
+          {d.getMonth() + 1}월 {d.getDate()}일 ({WEEKDAY[d.getDay()]})
+          {sameDay(d, today) && <span className="tag">오늘</span>}
+        </h2>
+        {list.map((i) => <AgendaItem key={i.key} item={i} day={d} onOpen={onOpen} />)}
+        {!list.length && <div className="ag-empty">일정이 없어요</div>}
+      </section>
+    )
+  }
+  const listDays = Array.from({ length: 45 }, (_, i) => addDays(sel, i)).filter((d) => on(d).length)
+
+  return (
+    <div className="mcal">
+      <PageHeader
+        title={`${month.getFullYear()}년 ${month.getMonth() + 1}월`}
+        actions={
+          <>
+            <button className="mcal-nav" onClick={() => goMonth(-1)} aria-label="이전 달"><IconChevronLeft size={20} /></button>
+            <button className="mcal-nav" onClick={() => goMonth(1)} aria-label="다음 달"><IconChevronRight size={20} /></button>
+            <button className="btn small" style={{ minHeight: 36 }} onClick={goToday}>오늘</button>
+          </>
+        }
+      />
+      <div className="mcal-bar">
+        <div className="seg" role="group" aria-label="보기">
+          <button className={view === 'month' ? 'on' : ''} aria-pressed={view === 'month'} onClick={() => changeView('month')}>월</button>
+          <button className={view === 'list' ? 'on' : ''} aria-pressed={view === 'list'} onClick={() => changeView('list')}>목록</button>
+        </div>
+        <div className="who-toggles">
+          {ws.members.map((m) => {
+            const off = f.hiddenMembers.has(m.id)
+            return (
+              <button key={m.id} className={'who-toggle' + (off ? ' off' : '')} style={{ background: m.color, borderColor: m.color }}
+                aria-pressed={!off} aria-label={`${m.name} 일정 ${off ? '보이기' : '숨기기'}`} title={m.name}
+                onClick={() => setF({ ...f, hiddenMembers: toggle(f.hiddenMembers, m.id) })}>
+                {m.name.slice(0, 1)}
+              </button>
+            )
+          })}
+        </div>
+        <button className="square-btn" style={{ width: 40, height: 40 }} onClick={() => setSettings(true)} aria-label="캘린더 설정"><IconSettings size={18} /></button>
       </div>
 
-      {draft && <EventModal ws={ws} me={me} draft={draft} onClose={() => setDraft(null)} />}
+      {view === 'month' && (
+        <div
+          onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+          onTouchEnd={(e) => {
+            if (touchX.current === null) return
+            const dx = e.changedTouches[0].clientX - touchX.current
+            touchX.current = null
+            if (Math.abs(dx) > 60) goMonth(dx < 0 ? 1 : -1) // 달력을 좌우로 밀면 이전/다음 달
+          }}
+        >
+          <div className="mgrid-week">{WEEKDAY.map((w, i) => <span key={w} className={i === 0 ? 'sun' : i === 6 ? 'sat' : ''}>{w}</span>)}</div>
+          <div className="mgrid">
+            {cells.map((d) => {
+              const list = on(d)
+              const colors = [...new Set(list.map((i) => i.color))].slice(0, 3)
+              const cls = ['mday', d.getDay() === 0 && 'sun', d.getDay() === 6 && 'sat', d.getMonth() !== month.getMonth() && 'out', sameDay(d, today) && 'today', sameDay(d, sel) && 'sel'].filter(Boolean).join(' ')
+              return (
+                <button key={d.toDateString()} className={cls} onClick={() => { setSel(d); if (d.getMonth() !== month.getMonth()) setMonth(new Date(d.getFullYear(), d.getMonth(), 1)) }}
+                  aria-label={`${d.getMonth() + 1}월 ${d.getDate()}일, 일정 ${list.length}개`} aria-pressed={sameDay(d, sel)}>
+                  <span className="n">{d.getDate()}</span>
+                  <span className="dots">{colors.map((c) => <i key={c} style={{ background: c }} />)}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      <div className={'agenda' + (view === 'month' ? ' sheet' : '')}>
+        {view === 'month' ? dayBlock(sel) : listDays.length ? listDays.map(dayBlock) : <div className="ag-empty">앞으로 45일 동안 일정이 없어요</div>}
+      </div>
+
+      <button className="fab" onClick={() => onAdd(sel)} aria-label="일정 추가"><IconPlus size={24} /></button>
+
+      {settings && (
+        <Modal title="캘린더 설정" onClose={() => setSettings(false)}>
+          <ConnectPanel ws={ws} me={me} />
+          <KindPanel f={f} setF={setF} />
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
+  const isMobile = useIsMobile()
+  const [f, setF] = useState<Filters>({ hiddenMembers: new Set(), hiddenCats: new Set(), showDue: true })
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const items = useItems(ws, f)
+
+  const events: EventInput[] = useMemo(
+    () =>
+      items.map((i) => {
+        const isDue = i.tagCls === 'due'
+        const vac = i.tagCls === 'vacation'
+        return {
+          id: i.key,
+          title: isDue ? `⏰ ${i.title}` : `${CATEGORY_ICON[i.event!.category]} ${i.title}`,
+          start: i.start,
+          end: i.end,
+          allDay: i.allDay,
+          backgroundColor: isDue ? '#fff' : vac ? i.color : i.color + '22',
+          borderColor: isDue ? '#dc2626' : i.color,
+          textColor: isDue ? '#b91c1c' : vac ? '#fff' : '#0f172a',
+          classNames: isDue ? ['ev-due'] : [i.event!.source === 'google' ? 'ev-google' : 'ev-manual', `ev-${i.event!.category}`],
+          extendedProps: { kind: isDue ? 'task' : 'event' },
+        }
+      }),
+    [items],
+  )
+
+  const openEvent = (ev: CalEvent) => setDraft({ event: ev, date: new Date(ev.start_at) })
+  const onEventClick = (arg: EventClickArg) => {
+    if (arg.event.extendedProps.kind === 'task') return
+    const ev = ws.events.find((e) => e.id === arg.event.id)
+    if (ev) openEvent(ev)
+  }
+  const onDateClick = (arg: DateClickArg) => setDraft({ event: null, date: arg.date })
+  const modal = draft && <EventModal ws={ws} me={me} draft={draft} onClose={() => setDraft(null)} />
+
+  if (isMobile) {
+    return (
+      <>
+        <MobileCalendar ws={ws} me={me} f={f} setF={setF} onOpen={openEvent} onAdd={(d) => setDraft({ event: null, date: startOfDay(d) })} />
+        {modal}
+      </>
+    )
+  }
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="캘린더"
+        sub="팀원 휴가 · 회의 · 업무 일정과 업무 마감일을 한곳에서"
+        actions={<button className="btn primary" style={{ minHeight: 40 }} onClick={() => setDraft({ event: null, date: startOfDay(new Date()) })}><IconPlus size={16} /> 일정 추가</button>}
+      />
+      <div className="calendar-page">
+        <aside className="cal-side">
+          <ConnectPanel ws={ws} me={me} />
+          <div className="panel">
+            <h4>팀원</h4>
+            {ws.members.map((m) => (
+              <label key={m.id} className="check" style={{ width: '100%' }}>
+                <input type="checkbox" checked={!f.hiddenMembers.has(m.id)} onChange={() => setF({ ...f, hiddenMembers: toggle(f.hiddenMembers, m.id) })} />
+                <Avatar member={m} size={20} /> {m.name}
+                {m.calendar_connected && <span className="g-badge" title="구글 캘린더 연결됨">G</span>}
+              </label>
+            ))}
+          </div>
+          <KindPanel f={f} setF={setF} />
+        </aside>
+
+        <div className="cal-main">
+          <FullCalendar
+            plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+            locale={koLocale}
+            initialView="dayGridMonth"
+            headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' }}
+            height="auto"
+            dayMaxEvents={4}
+            nowIndicator
+            dayCellContent={(arg) => arg.dayNumberText.replace('일', '')}
+            events={events}
+            eventClick={onEventClick}
+            dateClick={onDateClick}
+            eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
+          />
+        </div>
+      </div>
+      {modal}
     </div>
   )
 }

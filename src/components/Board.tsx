@@ -6,6 +6,8 @@ import {
   MouseSensor,
   TouchSensor,
   closestCorners,
+  pointerWithin,
+  useDroppable,
   useSensor,
   useSensors,
   type CollisionDetection,
@@ -14,7 +16,7 @@ import {
   type DragStartEvent,
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { doneColumnIds, isArchived } from '../lib/archive'
+import { doneColumnIds, isArchived, isDoneColumn } from '../lib/archive'
 import { WorkloadPanel } from './WorkloadPanel'
 import { CSS } from '@dnd-kit/utilities'
 import type { Workspace } from '../hooks/useWorkspace'
@@ -22,8 +24,14 @@ import type { BoardColumn, Member, Task } from '../types'
 import { PRIORITY_LABEL } from '../types'
 import { Avatar, ColorPicker, Field, Modal } from './ui'
 import { TaskModal } from './TaskModal'
+import { IconClock, IconHand, IconPlus, IconSearch, IconText, IconClose } from './icons'
+import { PageHeader, useShell } from './shell'
+import { useIsMobile } from '../hooks/useIsMobile'
 
 const COL = 'col:'
+const DOCK = 'dock:'
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토']
+const toDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 type Containers = Record<string, string[]>
 
 /** 앞뒤 카드 사이의 정렬값 계산 (DB에는 숫자 position으로 순서를 저장) */
@@ -59,20 +67,20 @@ function TaskCard({ task, member, done, onOpen, overlay }: { task: Task; member?
       {...(overlay ? {} : attributes)}
       {...(overlay ? {} : listeners)}
     >
-      <div className="card-title">{task.title}</div>
-      <div className="card-meta">
+      <div className="card-top">
         {task.priority !== 'normal' && <span className={`badge p-${task.priority}`}>{PRIORITY_LABEL[task.priority]}</span>}
-        {due && <span className={`due ${due.cls}`}>📅 {due.text}</span>}
-        {task.description && <span className="muted" title="설명 있음">≡</span>}
+        {due && <span className={`due ${due.cls}`}><IconClock size={12} />{due.text}</span>}
         <span className="spacer" />
-        <Avatar member={member} size={22} />
+        {task.description && <span className="muted" title="설명 있음" aria-label="설명 있음"><IconText size={14} /></span>}
+        <Avatar member={member} size={24} />
       </div>
+      <div className="card-title">{task.title}</div>
     </div>
   )
 }
 
 function ColumnView({
-  column, taskIds, taskMap, memberMap, isAdmin, isLast, onOpenTask, onAddTask, onEditColumn,
+  column, taskIds, taskMap, memberMap, isAdmin, isLast, mobile, onOpenTask, onAddTask, onEditColumn,
 }: {
   column: BoardColumn
   taskIds: string[]
@@ -80,6 +88,7 @@ function ColumnView({
   memberMap: Map<string, Member>
   isAdmin: boolean
   isLast: boolean
+  mobile?: boolean
   onOpenTask: (t: Task) => void
   onAddTask: (columnId: string, title: string) => void
   onEditColumn: (c: BoardColumn) => void
@@ -87,7 +96,7 @@ function ColumnView({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: COL + column.id,
     data: { type: 'column' },
-    disabled: !isAdmin,
+    disabled: !isAdmin || mobile, // 섹션 순서 변경은 데스크톱에서만
   })
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState('')
@@ -97,23 +106,25 @@ function ColumnView({
     setTitle('')
   }
   return (
-    <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={'column' + (isDragging ? ' ghost' : '')}>
-      <header className="column-head" {...attributes} {...listeners} style={{ cursor: isAdmin ? 'grab' : 'default' }}>
-        <span className="dot" style={{ background: column.color }} />
-        <h3>{column.name}</h3>
-        <span className="count">{taskIds.length}</span>
-        <span className="spacer" />
-        {isAdmin && (
-          <button className="icon-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEditColumn(column)} aria-label="섹션 설정">⋯</button>
-        )}
-      </header>
+    <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={'column' + (isDragging ? ' ghost' : '') + (mobile ? ' mobile' : '')}>
+      {!mobile && (
+        <header className="column-head" {...attributes} {...listeners} style={{ cursor: isAdmin ? 'grab' : 'default' }}>
+          <span className="dot" style={{ background: column.color }} />
+          <h3>{column.name}</h3>
+          <span className="count">{taskIds.length}</span>
+          <span className="spacer" />
+          {isAdmin && (
+            <button className="icon-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEditColumn(column)} aria-label="섹션 설정">⋯</button>
+          )}
+        </header>
+      )}
       <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
         <div className="column-body">
           {taskIds.map((id) => {
             const t = taskMap.get(id)
             return t ? <TaskCard key={id} task={t} member={t.assignee_id ? memberMap.get(t.assignee_id) : undefined} done={isLast} onOpen={() => onOpenTask(t)} /> : null
           })}
-          {taskIds.length === 0 && <div className="empty-drop">여기로 끌어다 놓기</div>}
+          {taskIds.length === 0 && <div className="empty-drop">{mobile ? '이 섹션에 업무가 없어요' : '여기로 끌어다 놓기'}</div>}
         </div>
       </SortableContext>
       {adding ? (
@@ -135,9 +146,91 @@ function ColumnView({
           />
         </div>
       ) : (
-        <button className="add-task" onClick={() => setAdding(true)}>+ 업무 추가</button>
+        <button className="add-task" onClick={() => setAdding(true)}><IconPlus size={14} /> 업무 추가</button>
       )}
     </section>
+  )
+}
+
+/** 모바일: 카드를 길게 눌러 잡으면 화면 아래에 나타나는 '다른 섹션으로 옮기기' 영역 */
+function DropZone({ column }: { column: BoardColumn }) {
+  const { setNodeRef, isOver } = useDroppable({ id: DOCK + column.id })
+  return (
+    <div ref={setNodeRef} className={'drop-zone' + (isOver ? ' over' : '')}>
+      <span className="dot" style={{ background: column.color }} />
+      {column.name}
+    </div>
+  )
+}
+
+function DropDock({ columns }: { columns: BoardColumn[] }) {
+  return (
+    <div className="drop-dock" role="region" aria-label="섹션 이동">
+      <div className="drop-dock-title">여기로 끌어다 놓으면 섹션이 바뀌어요</div>
+      <div className="drop-dock-grid">
+        {columns.map((c) => <DropZone key={c.id} column={c} />)}
+      </div>
+    </div>
+  )
+}
+
+function Kpis({ ws, openTasks, today }: { ws: Workspace; openTasks: Task[]; today: string }) {
+  const memberMap = new Map(ws.members.map((m) => [m.id, m]))
+  const overdue = openTasks.filter((t) => t.due_date && t.due_date < today)
+  const weekEnd = toDateStr(new Date(Date.now() + 6 * 86400_000))
+  const thisWeek = openTasks.filter((t) => t.due_date && t.due_date >= today && t.due_date <= weekEnd)
+  const dueToday = thisWeek.filter((t) => t.due_date === today).length
+  const overdueBy = new Map<string, number>()
+  for (const t of overdue) {
+    const n = t.assignee_id ? (memberMap.get(t.assignee_id)?.name ?? '미배정') : '미배정'
+    overdueBy.set(n, (overdueBy.get(n) ?? 0) + 1)
+  }
+  const now = Date.now()
+  const away = ws.events.filter((e) => e.category === 'vacation' && e.member_id && new Date(e.start_at).getTime() <= now && new Date(e.end_at).getTime() > now)
+  const awayNames = [...new Set(away.map((e) => memberMap.get(e.member_id!)?.name).filter(Boolean))]
+  const doneCount = ws.tasks.length - openTasks.length
+  return (
+    <div className="kpis only-desktop">
+      <div className="kpi"><span>진행할 업무</span><b>{openTasks.length}</b><small>완료 {doneCount}개 포함 전체 {ws.tasks.length}개</small></div>
+      <div className="kpi"><span>마감 지남</span><b className={overdue.length ? 'bad' : ''}>{overdue.length}</b><small>{overdue.length ? [...overdueBy].map(([n, c]) => `${n} ${c}`).join(' · ') : '모두 기한 내예요'}</small></div>
+      <div className="kpi"><span>이번 주 마감</span><b>{thisWeek.length}</b><small>{dueToday ? `오늘 마감 ${dueToday}개` : '오늘 마감 없음'}</small></div>
+      <div className="kpi"><span>오늘 부재</span><b className="names">{awayNames.length ? awayNames.join(', ') : '없음'}</b><small>{awayNames.length ? '휴가 일정 기준' : '모두 출근해요'}</small></div>
+    </div>
+  )
+}
+
+function Upcoming({ ws, onMore }: { ws: Workspace; onMore: () => void }) {
+  const memberMap = new Map(ws.members.map((m) => [m.id, m]))
+  const now = Date.now()
+  const today = toDateStr(new Date())
+  const list = ws.events
+    .filter((e) => new Date(e.end_at).getTime() > now)
+    .sort((a, b) => a.start_at.localeCompare(b.start_at))
+    .slice(0, 5)
+  const fmtT = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return (
+    <div className="panel">
+      <div className="panel-head"><h4 className="spacer">다가오는 일정</h4><button className="link-btn" onClick={onMore}>캘린더 보기</button></div>
+      {list.length ? (
+        <ul className="agenda-mini">
+          {list.map((e) => {
+            const s = new Date(e.start_at)
+            const m = e.member_id ? memberMap.get(e.member_id) : undefined
+            const when = toDateStr(s) <= today ? '오늘' : `${s.getMonth() + 1}/${s.getDate()}`
+            const time = e.all_day ? '종일' : `${fmtT(s)} – ${fmtT(new Date(e.end_at))}`
+            return (
+              <li key={e.id}>
+                <span className="when">{when}</span>
+                <span className="dot" style={{ background: m?.color ?? '#475569' }} />
+                <span className="what"><b>{e.title}</b><span>{time} · {m?.name ?? '팀 전체'}</span></span>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="hint">예정된 일정이 없어요.</p>
+      )}
+    </div>
   )
 }
 
@@ -191,6 +284,15 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   const [editColumn, setEditColumn] = useState<BoardColumn | 'new' | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [dragContainers, setDragContainers] = useState<Containers | null>(null)
+  const isMobile = useIsMobile()
+  const { setTab } = useShell()
+  const [mobileCol, setMobileCol] = useState<string | undefined>()
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [showTip, setShowTip] = useState(() => !localStorage.getItem('td-tip-longpress'))
+  const hideTip = () => {
+    localStorage.setItem('td-tip-longpress', '1')
+    setShowTip(false)
+  }
 
   const memberMap = useMemo(() => new Map(ws.members.map((m) => [m.id, m])), [ws.members])
   const taskMap = useMemo(() => new Map(ws.tasks.map((t) => [t.id, t])), [ws.tasks])
@@ -240,15 +342,22 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   }
 
   // 섹션을 끌 때는 섹션끼리만, 업무 카드를 끌 때는 카드/섹션 모두와 충돌 판정
+  // 모바일 드롭 영역(dock:)은 손가락이 그 위에 있을 때만 잡히게 한다
   const collision: CollisionDetection = (args) => {
     if (args.active.data.current?.type === 'column') {
       return closestCorners({ ...args, droppableContainers: args.droppableContainers.filter((d) => String(d.id).startsWith(COL)) })
     }
-    return closestCorners(args)
+    const dock = args.droppableContainers.filter((d) => String(d.id).startsWith(DOCK))
+    if (dock.length) {
+      const hit = pointerWithin({ ...args, droppableContainers: dock })
+      if (hit.length) return hit
+    }
+    return closestCorners({ ...args, droppableContainers: args.droppableContainers.filter((d) => !String(d.id).startsWith(DOCK)) })
   }
 
   const onDragStart = (e: DragStartEvent) => {
     setActiveId(String(e.active.id))
+    if (showTip && isMobile) hideTip() // 한 번 해봤으면 안내는 그만
     // 길게 눌러 드래그가 잡혔음을 손끝으로 알림 (지원하는 기기만)
     if (e.activatorEvent instanceof TouchEvent) navigator.vibrate?.(15)
     if (e.active.data.current?.type === 'task') setDragContainers(baseContainers)
@@ -293,6 +402,13 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
     const c = dragContainers ?? baseContainers
     setDragContainers(null)
     if (!overId) return
+    if (overId.startsWith(DOCK)) {
+      // 모바일: 아래 드롭 영역에 놓으면 그 섹션 맨 아래로 이동
+      const target = overId.slice(DOCK.length)
+      const last = ws.tasks.filter((t) => t.column_id === target && t.id !== activeIdStr).reduce((m, t) => Math.max(m, t.position), 0)
+      ws.moveTask(activeIdStr, target, last + 1000)
+      return
+    }
     const col = findContainer(activeIdStr)
     if (!col) return
     let items = c[col]
@@ -320,54 +436,110 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   }
 
   const activeTask = activeId && !activeId.startsWith(COL) ? taskMap.get(activeId) : undefined
+  const doneIds = doneColumnIds(ws.columns)
+  const openTasks = ws.tasks.filter((t) => !doneIds.has(t.column_id))
+  const now = new Date()
+  const today = toDateStr(now)
+  const currentCol = ws.columns.find((c) => c.id === mobileCol) ?? ws.columns[0]
+  const shownColumns = isMobile ? (currentCol ? [currentCol] : []) : ws.columns
+  const newTask = () => {
+    setNewTaskColumn(isMobile ? currentCol?.id : ws.columns[0]?.id)
+    setOpenTask('new')
+  }
+  const searchBox = (
+    <label className="search-box">
+      <IconSearch size={16} />
+      <input placeholder="업무 검색" aria-label="업무 검색" value={query} onChange={(e) => setQuery(e.target.value)} autoFocus={isMobile && searchOpen} />
+    </label>
+  )
 
   return (
-    <div className="board-wrap">
-      <div className="toolbar">
-        <div className="chips">
-          <button className={'chip' + (assignee === 'all' ? ' on' : '')} onClick={() => setAssignee('all')}>전체</button>
-          <button className={'chip' + (assignee === me.id ? ' on' : '')} onClick={() => setAssignee(me.id)}>내 업무</button>
-          {ws.members.filter((m) => m.id !== me.id).map((m) => (
-            <button key={m.id} className={'chip' + (assignee === m.id ? ' on' : '')} onClick={() => setAssignee(m.id)}>
-              <span className="dot" style={{ background: m.color }} /> {m.name}
+    <div className="page board-wrap">
+      <PageHeader
+        title="업무 보드"
+        sub={`${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAY[now.getDay()]}요일 · 진행할 업무 ${openTasks.length}개`}
+        actions={
+          <>
+            {!isMobile && searchBox}
+            <button className={'square-btn only-mobile' + (searchOpen || query ? ' on' : '')} onClick={() => setSearchOpen((v) => !v)} aria-label="업무 검색" aria-expanded={searchOpen}>
+              <IconSearch size={20} />
             </button>
-          ))}
-          <button className={'chip' + (assignee === 'none' ? ' on' : '')} onClick={() => setAssignee('none')}>미배정</button>
-        </div>
-        <span className="spacer" />
-        <input className="search" placeholder="업무 검색" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button className="btn primary" onClick={() => { setNewTaskColumn(ws.columns[0]?.id); setOpenTask('new') }} disabled={!ws.columns.length}>+ 새 업무</button>
+            <button className="btn primary only-desktop" style={{ minHeight: 40 }} onClick={newTask} disabled={!ws.columns.length}><IconPlus size={16} /> 새 업무</button>
+          </>
+        }
+      />
+      {isMobile && (searchOpen || query) && searchBox}
+
+      <Kpis ws={ws} openTasks={openTasks} today={today} />
+
+      <div className="chips scroll">
+        <button className={'chip' + (assignee === 'all' ? ' on' : '')} onClick={() => setAssignee('all')}>전체</button>
+        <button className={'chip' + (assignee === me.id ? ' on' : '')} onClick={() => setAssignee(me.id)}><span className="dot" style={{ background: me.color }} /> 내 업무</button>
+        {ws.members.filter((m) => m.id !== me.id).map((m) => (
+          <button key={m.id} className={'chip' + (assignee === m.id ? ' on' : '')} onClick={() => setAssignee(m.id)}>
+            <span className="dot" style={{ background: m.color }} /> {m.name}
+          </button>
+        ))}
+        <button className={'chip' + (assignee === 'none' ? ' on' : '')} onClick={() => setAssignee('none')}>미배정</button>
       </div>
 
-      <div className="board-split">
-      <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragContainers(null) }}>
-        <div className="board">
-          <SortableContext items={columnIds} strategy={horizontalListSortingStrategy}>
-            {ws.columns.map((col) => (
-              <ColumnView
-                key={col.id}
-                column={col}
-                taskIds={containers[col.id] ?? []}
-                taskMap={taskMap}
-                memberMap={memberMap}
-                isAdmin={isAdmin}
-                isLast={/완료|done/i.test(col.name)}
-                onOpenTask={setOpenTask}
-                onAddTask={addTask}
-                onEditColumn={setEditColumn}
-              />
-            ))}
-          </SortableContext>
-          {isAdmin && (
-            <button className="add-column" onClick={() => setEditColumn('new')}>+ 섹션 추가</button>
-          )}
+      {isMobile && (
+        <div className="col-tabs" role="tablist" aria-label="섹션">
+          {ws.columns.map((c) => (
+            <button key={c.id} role="tab" aria-selected={c.id === currentCol?.id} className={'col-tab' + (c.id === currentCol?.id ? ' on' : '')} onClick={() => setMobileCol(c.id)}>
+              <span className="dot" style={{ background: c.color }} />
+              {c.name}
+              <span className="n">{baseContainers[c.id]?.length ?? 0}</span>
+            </button>
+          ))}
         </div>
-        <DragOverlay>
-          {activeTask ? <TaskCard task={activeTask} member={activeTask.assignee_id ? memberMap.get(activeTask.assignee_id) : undefined} overlay /> : null}
-        </DragOverlay>
-      </DndContext>
-      <WorkloadPanel ws={ws} onPick={(id) => setAssignee((cur) => (cur === id ? 'all' : id))} />
+      )}
+      {isMobile && showTip && (
+        <div className="tip">
+          <IconHand size={16} />
+          <span className="spacer">화면은 그냥 밀어서 스크롤하고, 카드를 <b>꾹 길게 누르면</b> 잡혀서 다른 섹션으로 옮길 수 있어요. 카드를 탭하면 상세에서도 섹션을 바꿀 수 있어요.</span>
+          <button className="icon-btn" onClick={hideTip} aria-label="안내 닫기"><IconClose size={16} /></button>
+        </div>
+      )}
+
+      <div className="board-split">
+        <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragContainers(null) }}>
+          <div className={isMobile ? 'board-mobile' : 'board'}>
+            <SortableContext items={isMobile ? [] : columnIds} strategy={horizontalListSortingStrategy}>
+              {shownColumns.map((col) => (
+                <ColumnView
+                  key={col.id}
+                  column={col}
+                  taskIds={containers[col.id] ?? []}
+                  taskMap={taskMap}
+                  memberMap={memberMap}
+                  isAdmin={isAdmin}
+                  isLast={isDoneColumn(col)}
+                  mobile={isMobile}
+                  onOpenTask={setOpenTask}
+                  onAddTask={addTask}
+                  onEditColumn={setEditColumn}
+                />
+              ))}
+            </SortableContext>
+            {isAdmin && !isMobile && (
+              <button className="add-column" onClick={() => setEditColumn('new')}>+ 섹션 추가</button>
+            )}
+          </div>
+          {isMobile && activeTask && currentCol && <DropDock columns={ws.columns.filter((c) => c.id !== currentCol.id)} />}
+          <DragOverlay>
+            {activeTask ? <TaskCard task={activeTask} member={activeTask.assignee_id ? memberMap.get(activeTask.assignee_id) : undefined} overlay /> : null}
+          </DragOverlay>
+        </DndContext>
+        {!isMobile && (
+          <div className="board-side">
+            <WorkloadPanel ws={ws} onPick={(id) => setAssignee((cur) => (cur === id ? 'all' : id))} />
+            <Upcoming ws={ws} onMore={() => setTab('calendar')} />
+          </div>
+        )}
       </div>
+
+      <button className="fab" onClick={newTask} disabled={!ws.columns.length} aria-label="새 업무"><IconPlus size={24} /></button>
 
       {openTask && (
         <TaskModal ws={ws} task={openTask === 'new' ? null : openTask} defaultColumn={newTaskColumn} onClose={() => setOpenTask(null)} />

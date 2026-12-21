@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import type { Member } from '../types'
 import { PALETTE } from '../types'
+import { IconClose } from './icons'
 
 export function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   useEffect(() => {
@@ -13,7 +14,7 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
       <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="닫기">✕</button>
+          <button className="icon-btn" onClick={onClose} aria-label="닫기"><IconClose size={20} /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}

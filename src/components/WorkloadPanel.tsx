@@ -47,9 +47,9 @@ export function WorkloadPanel({ ws, onPick }: { ws: Workspace; onPick: (memberId
   const focus = slices.find((s) => s.key === hover)
 
   return (
-    <aside className="workload">
+    <aside className="panel workload">
       <h4>업무 배정 현황</h4>
-      <p className="hint">완료되지 않은 업무 {total}개 기준</p>
+      <p className="hint" style={{ marginTop: -6 }}>완료되지 않은 업무 {total}개 기준</p>
 
       <div className="donut-wrap">
         <svg viewBox={`0 0 ${R * 2} ${R * 2}`} className="donut" role="img" aria-label={`업무 배정 비율: ${drawn.map((s) => `${s.name} ${pct(s.count)}%`).join(', ')}`}>
