@@ -3,7 +3,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   closestCorners,
   useSensor,
   useSensors,
@@ -226,7 +227,10 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   const columnIds = ws.columns.map((c) => COL + c.id)
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // 마우스: 6px 움직이면 바로 드래그
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // 터치: 0.3초 길게 눌러야 드래그 시작. 그 전에 손가락이 8px 넘게 움직이면 스크롤로 처리
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
@@ -245,6 +249,8 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
 
   const onDragStart = (e: DragStartEvent) => {
     setActiveId(String(e.active.id))
+    // 길게 눌러 드래그가 잡혔음을 손끝으로 알림 (지원하는 기기만)
+    if (e.activatorEvent instanceof TouchEvent) navigator.vibrate?.(15)
     if (e.active.data.current?.type === 'task') setDragContainers(baseContainers)
   }
 
