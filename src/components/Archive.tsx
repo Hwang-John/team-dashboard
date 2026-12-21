@@ -4,6 +4,7 @@ import type { Workspace } from '../hooks/useWorkspace'
 import { ARCHIVE_DAYS, doneColumnIds, isArchived, isDoneColumn } from '../lib/archive'
 import { currentQuarter, download, quarterLabel, quarterOf, summarize, toCsv, toMarkdown, toRow } from '../lib/report'
 import { Avatar } from './ui'
+import { PageHeader } from './shell'
 
 /** 아카이브 + 분기별 개인 실적 리포트 (연봉협상·처우개선·포트폴리오용 내보내기) */
 export function Archive({ ws, me }: { ws: Workspace; me: Member }) {
@@ -53,14 +54,10 @@ export function Archive({ ws, me }: { ws: Workspace; me: Member }) {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>아카이브 · 업무 실적</h2>
-          <p className="muted">
-            ‘완료’ 섹션에 옮긴 지 {ARCHIVE_DAYS}일 지난 업무는 보드에서 빠져 여기에 보관돼요. 분기별 개인 실적을 보고 엑셀·마크다운으로 뽑을 수 있어요.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="아카이브 · 실적"
+        sub={<>‘완료’ 섹션에 옮긴 지 {ARCHIVE_DAYS}일 지난 업무가 여기 보관돼요. 분기별 개인 실적을 엑셀·마크다운으로 뽑을 수 있어요.</>}
+      />
 
       <div className="report-bar">
         <select className="search" value={who} onChange={(e) => setWho(e.target.value)} aria-label="담당자">
@@ -91,7 +88,32 @@ export function Archive({ ws, me }: { ws: Workspace; me: Member }) {
         <div className="stat"><span>우선순위별</span><small className="pri">{Object.entries(summary.byPriority).map(([k, n]) => `${k} ${n}`).join(' · ')}</small></div>
       </div>
 
-      <div className="table-wrap">
+      {/* 휴대폰: 표 대신 카드 목록 */}
+      <ul className="m-list only-mobile">
+        {shown.map((r) => {
+          const m = r.task.assignee_id ? memberMap.get(r.task.assignee_id) : undefined
+          const archived = isArchived(r.task, doneIds)
+          return (
+            <li key={r.task.id} className="m-card">
+              <div className="row">
+                <b className="spacer" style={{ wordBreak: 'break-word' }}>{r.task.title}</b>
+                {who === 'all' && <Avatar member={m} size={26} />}
+              </div>
+              {r.task.description && <div className="muted small">{r.task.description.slice(0, 120)}</div>}
+              <div className="m-stats">
+                <span>완료 <b>{r.completed}</b></span>
+                <span>소요 <b>{r.days}일</b></span>
+                <span>{PRIORITY_LABEL[r.task.priority]}</span>
+                {r.onTime !== null && <span className={r.onTime ? '' : 'late'}>{r.onTime ? '기한 내' : '기한 초과'}</span>}
+              </div>
+              {archived && <button className="btn small" style={{ minHeight: 36, alignSelf: 'flex-start' }} onClick={() => restore(r.task.id)}>보드로 되돌리기</button>}
+            </li>
+          )
+        })}
+        {!shown.length && <li className="ag-empty">{query ? '검색 결과가 없어요.' : `${quarterLabel(quarter)}에 완료한 업무가 없어요.`}</li>}
+      </ul>
+
+      <div className="table-wrap only-desktop">
         <table className="table">
           <thead>
             <tr>

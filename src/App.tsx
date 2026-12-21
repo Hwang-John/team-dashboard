@@ -7,15 +7,7 @@ import { Board } from './components/Board'
 import { CalendarView } from './components/CalendarView'
 import { Members } from './components/Members'
 import { Archive } from './components/Archive'
-import { Avatar } from './components/ui'
-
-type Tab = 'board' | 'calendar' | 'members' | 'archive'
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'board', label: '업무 보드' },
-  { id: 'calendar', label: '캘린더' },
-  { id: 'members', label: '팀원 · 현황' },
-  { id: 'archive', label: '아카이브' },
-]
+import { BottomNav, ShellContext, Sidebar, TABS, type Tab } from './components/shell'
 
 function initialTab(): Tab {
   const h = window.location.hash.replace('#', '')
@@ -91,6 +83,7 @@ export default function App() {
 
   useEffect(() => {
     window.history.replaceState(null, '', '#' + tab)
+    window.scrollTo(0, 0)
   }, [tab])
 
   // 구글 캘린더 동의 후 돌아왔을 때: 로그인한 본인이 연결을 확정
@@ -142,29 +135,18 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">▦ 팀 업무 대시보드</div>
-        <nav className="tabs">
-          {TABS.map((t) => (
-            <button key={t.id} className={'tab' + (tab === t.id ? ' on' : '')} onClick={() => setTab(t.id)}>{t.label}</button>
-          ))}
-        </nav>
-        <span className="spacer" />
-        {DEMO_MODE && <span className="tag warn">데모 모드 (이 브라우저에만 저장)</span>}
-        <div className="me">
-          <Avatar member={me} size={28} />
-          <span>{me.name}</span>
-          {!DEMO_MODE && <button className="btn small" onClick={logout}>로그아웃</button>}
-        </div>
-      </header>
-      <main className="main">
-        {tab === 'board' && <Board ws={ws} me={me} />}
-        {tab === 'calendar' && <CalendarView ws={ws} me={me} />}
-        {tab === 'members' && <Members ws={ws} me={me} />}
-        {tab === 'archive' && <Archive ws={ws} me={me} />}
-      </main>
-      {(ws.error || notice) && <div className={'toast' + (ws.error ? ' err' : '')}>{ws.error ?? notice}</div>}
-    </div>
+    <ShellContext.Provider value={{ me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab }}>
+      <div className="app">
+        <Sidebar tab={tab} />
+        <main className="main">
+          {tab === 'board' && <Board ws={ws} me={me} />}
+          {tab === 'calendar' && <CalendarView ws={ws} me={me} />}
+          {tab === 'members' && <Members ws={ws} me={me} />}
+          {tab === 'archive' && <Archive ws={ws} me={me} />}
+        </main>
+        <BottomNav tab={tab} />
+        {(ws.error || notice) && <div className={'toast' + (ws.error ? ' err' : '')}>{ws.error ?? notice}</div>}
+      </div>
+    </ShellContext.Provider>
   )
 }

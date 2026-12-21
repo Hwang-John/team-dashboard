@@ -3,6 +3,8 @@ import type { Workspace } from '../hooks/useWorkspace'
 import type { Member, Role } from '../types'
 import { PALETTE } from '../types'
 import { Avatar, ColorPicker, Field, Modal } from './ui'
+import { PageHeader } from './shell'
+import { IconPlus } from './icons'
 
 function MemberModal({ ws, member, onClose }: { ws: Workspace; member: Member | null; onClose: () => void }) {
   const [name, setName] = useState(member?.name ?? '')
@@ -87,16 +89,46 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>팀원 · 업무 현황</h2>
-          <p className="muted">누가 얼마나 맡고 있는지 한눈에 보고 업무를 나눠 보세요.</p>
-        </div>
-        <span className="spacer" />
-        {isAdmin && <button className="btn primary" onClick={() => setEditing('new')}>+ 팀원 추가</button>}
-      </div>
+      <PageHeader
+        title="팀원 · 현황"
+        sub="누가 얼마나 맡고 있는지 한눈에 보고 업무를 나눠 보세요."
+        actions={isAdmin && <button className="btn primary" style={{ minHeight: 40 }} onClick={() => setEditing('new')}><IconPlus size={16} /> <span className="only-desktop">팀원 </span>추가</button>}
+      />
 
-      <div className="table-wrap">
+      {/* 휴대폰: 표 대신 카드 목록 */}
+      <ul className="m-list only-mobile">
+        {ws.members.map((m) => {
+          const s = stats.get(m.id)
+          return (
+            <li key={m.id} className="m-card">
+              <div className="row">
+                <Avatar member={m} size={36} />
+                <div className="spacer" style={{ minWidth: 0 }}>
+                  <div className="who"><span className="name">{m.name} {m.role === 'admin' && <span className="tag">관리자</span>} {m.id === me.id && <span className="tag soft">나</span>} {onVacationToday.has(m.id) && <span className="tag vac">오늘 휴가</span>}</span></div>
+                  <div className="muted small" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.email ?? '이메일 없음 (로그인 불가)'}</div>
+                </div>
+                {isAdmin && <button className="btn small" style={{ minHeight: 36 }} onClick={() => setEditing(m)}>수정</button>}
+              </div>
+              <div className="load">
+                <div className="load-bar"><span style={{ width: `${((s?.open ?? 0) / maxOpen) * 100}%`, background: m.color }} /></div>
+                <b>진행 {s?.open ?? 0}</b>
+              </div>
+              <div className="m-stats">
+                {ws.columns.map((c) => <span key={c.id}><i className="dot" style={{ background: c.color }} />{c.name} <b>{s?.perColumn[c.id] ?? 0}</b></span>)}
+                {!!s?.overdue && <span className="danger">마감 지남 <b>{s.overdue}</b></span>}
+                <span className={'status ' + (m.calendar_connected ? 'ok' : m.calendar_error ? 'err' : 'off')}>{m.calendar_connected ? '● 캘린더 연결' : m.calendar_error ? '● 캘린더 오류' : '○ 캘린더 미연결'}</span>
+              </div>
+            </li>
+          )
+        })}
+        {unassigned && (
+          <li className="m-card">
+            <div className="row"><Avatar size={36} /><b className="spacer">미배정</b><b>진행 {unassigned.open}</b></div>
+          </li>
+        )}
+      </ul>
+
+      <div className="table-wrap only-desktop">
         <table className="table">
           <thead>
             <tr>

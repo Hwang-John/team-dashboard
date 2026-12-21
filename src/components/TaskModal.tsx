@@ -53,14 +53,20 @@ export function TaskModal({ ws, task, defaultColumn, onClose }: { ws: Workspace;
       }
     >
       <Field label="제목">
-        <input value={title} maxLength={200} autoFocus onChange={(e) => setTitle(e.target.value)} placeholder="무엇을 해야 하나요?" />
+        <input value={title} maxLength={200} autoFocus={!task} onChange={(e) => setTitle(e.target.value)} placeholder="무엇을 해야 하나요?" />
       </Field>
+      <div className="field" role="group" aria-label="섹션">
+        <span>섹션 — 눌러서 바로 옮기기</span>
+        <div className="seg-pick">
+          {ws.columns.map((c) => (
+            <button key={c.id} type="button" className={c.id === columnId ? 'on' : ''} aria-pressed={c.id === columnId} onClick={() => setColumnId(c.id)}>
+              <span className="dot" style={{ background: c.color }} />
+              {c.name}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid2">
-        <Field label="섹션">
-          <select value={columnId} onChange={(e) => setColumnId(e.target.value)}>
-            {ws.columns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </Field>
         <Field label="담당자">
           <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
             <option value="">미배정</option>
