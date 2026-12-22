@@ -4,7 +4,8 @@ import type { BoardColumn, CalEvent, Member, Task } from '../types'
 
 const EMPTY: Snapshot = { members: [], columns: [], tasks: [], events: [] }
 
-export function useWorkspace(enabled: boolean) {
+/** 한 팀의 데이터. 팀을 바꿀 때는 컴포넌트를 새로 만들어(key) 이전 팀 데이터가 섞이지 않게 한다 */
+export function useWorkspace(teamId: string) {
   const [data, setData] = useState<Snapshot>(EMPTY)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -18,20 +19,18 @@ export function useWorkspace(enabled: boolean) {
 
   const reload = useCallback(async () => {
     try {
-      setData(await api.loadAll())
+      setData(await api.loadAll(teamId))
     } catch (e) {
       showError(e instanceof Error ? e.message : '데이터를 불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [showError])
+  }, [teamId, showError])
 
   useEffect(() => {
-    if (!enabled) return
     reload()
-    const unsub = api.subscribe(reload)
-    return unsub
-  }, [enabled, reload])
+    return api.subscribe(teamId, reload)
+  }, [teamId, reload])
 
   /** 서버 호출을 감싸서 실패 시 메시지를 보여주고 원래 상태로 되돌린다 */
   const run = useCallback(
@@ -68,6 +67,7 @@ export function useWorkspace(enabled: boolean) {
 
   return {
     ...data,
+    teamId,
     loading,
     error,
     showError,
@@ -75,13 +75,13 @@ export function useWorkspace(enabled: boolean) {
     run,
     moveTask,
     moveColumn,
-    saveTask: (t: Partial<Task>, id?: string) => run(() => (id ? api.update<Task>('tasks', id, t) : api.insert<Task>('tasks', t))),
+    saveTask: (t: Partial<Task>, id?: string) => run(() => (id ? api.update<Task>('tasks', id, t) : api.insert<Task>(teamId, 'tasks', t))),
     deleteTask: (id: string) => run(() => api.remove('tasks', id)),
-    saveColumn: (c: Partial<BoardColumn>, id?: string) => run(() => (id ? api.update<BoardColumn>('board_columns', id, c) : api.insert<BoardColumn>('board_columns', c))),
+    saveColumn: (c: Partial<BoardColumn>, id?: string) => run(() => (id ? api.update<BoardColumn>('board_columns', id, c) : api.insert<BoardColumn>(teamId, 'board_columns', c))),
     deleteColumn: (id: string) => run(() => api.remove('board_columns', id)),
-    saveMember: (m: Partial<Member>, id?: string) => run(() => (id ? api.update<Member>('members', id, m) : api.insert<Member>('members', m))),
+    saveMember: (m: Partial<Member>, id?: string) => run(() => (id ? api.update<Member>('members', id, m) : api.insert<Member>(teamId, 'members', m))),
     deleteMember: (id: string) => run(() => api.remove('members', id)),
-    saveEvent: (e: Partial<CalEvent>, id?: string) => run(() => (id ? api.update<CalEvent>('events', id, e) : api.insert<CalEvent>('events', e))),
+    saveEvent: (e: Partial<CalEvent>, id?: string) => run(() => (id ? api.update<CalEvent>('events', id, e) : api.insert<CalEvent>(teamId, 'events', e))),
     deleteEvent: (id: string) => run(() => api.remove('events', id)),
   }
 }

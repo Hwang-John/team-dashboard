@@ -153,18 +153,18 @@ function ConnectPanel({ ws, me }: { ws: Workspace; me: Member }) {
     if (!goormOk) return ws.showError('회사 이메일(@goorm.io)을 입력해 주세요.')
     localStorage.setItem('td-goorm-email', goormEmail.trim().toLowerCase())
     try {
-      window.location.href = await api.startCalendarConnect(goormEmail.trim().toLowerCase())
+      window.location.href = await api.startCalendarConnect(ws.teamId, goormEmail.trim().toLowerCase())
     } catch (e) {
       ws.showError(e instanceof Error ? e.message : '연결을 시작하지 못했습니다.')
     }
   }
   const disconnect = async () => {
     if (!confirm('내 구글 캘린더 연결을 해제할까요? 가져온 일정도 대시보드에서 삭제됩니다.')) return
-    await ws.run(() => api.disconnectCalendar())
+    await ws.run(() => api.disconnectCalendar(ws.teamId))
   }
   const syncNow = async () => {
     setSyncing(true)
-    await ws.run(() => api.syncCalendars())
+    await ws.run(() => api.syncCalendars(ws.teamId))
     setSyncing(false)
   }
   const lastSync = ws.members.map((m) => m.calendar_synced_at).filter(Boolean).sort().pop()

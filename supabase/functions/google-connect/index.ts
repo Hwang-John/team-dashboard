@@ -8,7 +8,8 @@ import {
   corsHeaders,
   json,
   markSyncError,
-  requireMember,
+  pickMember,
+  requireMemberships,
   syncMemberCalendar,
   validCalendarId,
 } from '../_shared/common.ts'
@@ -18,10 +19,43 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json(req, { error: 'method not allowed' }, 405)
 
   const db = adminClient()
-  const member = await requireMember(req, db)
-  if (!member) return json(req, { error: '등록된 팀원만 사용할 수 있습니다.' }, 403)
+  const memberships = await requireMemberships(req, db)
+  if (!memberships.length) return json(req, { error: '등록된 팀원만 사용할 수 있습니다.' }, 403)
 
-  const body = await req.json().catch(() => ({}))
+  const body = (await req.json().catch(() => null)) ?? {}
+
+  if (body.action === 'confirm') {
+    // 구글 동의를 마친 요청이 '지금 로그인한 본인'이 시작한 것인지 확인 후 확정 (어느 팀에서 시작했는지는 state에 기록됨)
+    const stateId = typeof body.state === 'string' ? body.state : ''
+    const { data: state } = await db
+      .from('oauth_states')
+      .delete()
+      .eq('id', stateId)
+      .in('member_id', memberships.map((m) => m.id))
+      .eq('completed', true)
+      .select('member_id, google_email, refresh_token_enc, expires_at, calendar_id')
+      .maybeSingle()
+    if (!state || new Date(state.expires_at).getTime() < Date.now()) {
+      return json(req, { error: '연결 요청이 만료되었거나 본인이 시작한 요청이 아닙니다.' }, 403)
+    }
+    await db.from('google_credentials').upsert({
+      member_id: state.member_id,
+      google_email: state.google_email,
+      refresh_token_enc: state.refresh_token_enc,
+      updated_at: new Date().toISOString(),
+    })
+    await db.from('members').update({ calendar_email: state.calendar_id }).eq('id', state.member_id)
+    try {
+      const count = await syncMemberCalendar(db, state.member_id)
+      return json(req, { ok: true, count, email: state.calendar_id })
+    } catch (err) {
+      await markSyncError(db, state.member_id, err)
+      return json(req, { error: err instanceof Error ? err.message : '동기화 실패' }, 500)
+    }
+  }
+
+  const member = pickMember(memberships, body.team_id)
+  if (!member) return json(req, { error: '이 팀의 팀원만 사용할 수 있습니다.' }, 403)
 
   if (body.action === 'disconnect') {
     await db.from('google_credentials').delete().eq('member_id', member.id)
@@ -56,36 +90,6 @@ Deno.serve(async (req) => {
     url.searchParams.set('state', state.id)
     if (member.email) url.searchParams.set('login_hint', member.email)
     return json(req, { url: url.toString() })
-  }
-
-  if (body.action === 'confirm') {
-    // 구글 동의를 마친 요청이 '지금 로그인한 본인'이 시작한 것인지 확인 후 확정
-    const stateId = typeof body.state === 'string' ? body.state : ''
-    const { data: state } = await db
-      .from('oauth_states')
-      .delete()
-      .eq('id', stateId)
-      .eq('member_id', member.id)
-      .eq('completed', true)
-      .select('google_email, refresh_token_enc, expires_at, calendar_id')
-      .maybeSingle()
-    if (!state || new Date(state.expires_at).getTime() < Date.now()) {
-      return json(req, { error: '연결 요청이 만료되었거나 본인이 시작한 요청이 아닙니다.' }, 403)
-    }
-    await db.from('google_credentials').upsert({
-      member_id: member.id,
-      google_email: state.google_email,
-      refresh_token_enc: state.refresh_token_enc,
-      updated_at: new Date().toISOString(),
-    })
-    await db.from('members').update({ calendar_email: state.calendar_id }).eq('id', member.id)
-    try {
-      const count = await syncMemberCalendar(db, member.id)
-      return json(req, { ok: true, count, email: state.calendar_id })
-    } catch (err) {
-      await markSyncError(db, member.id, err)
-      return json(req, { error: err instanceof Error ? err.message : '동기화 실패' }, 500)
-    }
   }
 
   return json(req, { error: '잘못된 요청입니다.' }, 400)

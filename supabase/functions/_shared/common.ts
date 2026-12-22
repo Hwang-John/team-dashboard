@@ -46,22 +46,24 @@ export function adminClient(): SupabaseClient {
   })
 }
 
-export type MemberRow = { id: string; email: string | null; role: string; name: string }
+export type MemberRow = { id: string; team_id: string; email: string | null; role: string; name: string }
 
-/** 요청자의 JWT를 검증하고, 등록된 팀원이면 팀원 정보를 돌려준다. */
-export async function requireMember(req: Request, db: SupabaseClient): Promise<MemberRow | null> {
+/** 요청자의 JWT를 검증하고, 그 사람이 속한 모든 팀의 팀원 정보를 돌려준다. */
+export async function requireMemberships(req: Request, db: SupabaseClient): Promise<MemberRow[]> {
   const auth = req.headers.get('authorization') ?? ''
   const token = auth.replace(/^Bearer\s+/i, '')
-  if (!token) return null
+  if (!token) return []
   const { data, error } = await db.auth.getUser(token)
   const email = data?.user?.email?.toLowerCase()
-  if (error || !email) return null
-  const { data: member } = await db
-    .from('members')
-    .select('id, email, role, name')
-    .eq('email', email)
-    .maybeSingle()
-  return member ?? null
+  if (error || !email) return []
+  const { data: members } = await db.from('members').select('id, team_id, email, role, name').eq('email', email)
+  return members ?? []
+}
+
+/** 요청한 팀의 소속 정보. 팀을 지정하지 않으면 한 팀에만 속한 경우에 한해 그 팀으로 본다. */
+export function pickMember(members: MemberRow[], teamId: unknown): MemberRow | null {
+  if (teamId === undefined) return members.length === 1 ? members[0] : null
+  return members.find((m) => m.team_id === teamId) ?? null
 }
 
 // ---------- 서버 비밀값 (DB Vault에서 읽음, service_role 전용) ----------

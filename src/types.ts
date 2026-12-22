@@ -2,6 +2,20 @@ export type Role = 'admin' | 'member'
 export type Priority = 'low' | 'normal' | 'high' | 'urgent'
 export type EventCategory = 'vacation' | 'work' | 'meeting' | 'other'
 
+export interface Team {
+  id: string
+  name: string
+  /** 내가 이 팀의 팀원인지 (운영자는 소속되지 않은 팀도 이름만 볼 수 있음) */
+  member: boolean
+  member_count: number
+}
+
+/** 로그인한 사람이 볼 수 있는 팀 목록 */
+export interface AppContext {
+  owner: boolean
+  teams: Team[]
+}
+
 export interface Member {
   id: string
   name: string

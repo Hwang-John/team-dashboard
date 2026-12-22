@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Member } from '../types'
+import type { Member, Team } from '../types'
 import { Avatar } from './ui'
+import { TeamSwitcher } from './Teams'
 import { IconArchive, IconBoard, IconCalendar, IconLogout, IconUsers } from './icons'
 
 export type Tab = 'board' | 'calendar' | 'members' | 'archive'
@@ -11,7 +12,13 @@ export const TABS: { id: Tab; label: string; short: string; Icon: (p: { size?: n
   { id: 'archive', label: '아카이브', short: '아카이브', Icon: IconArchive },
 ]
 
-type Shell = { me: Member; demo: boolean; logout?: () => void; setTab: (t: Tab) => void }
+type Shell = {
+  team: Team
+  teams: Team[]
+  owner: boolean
+  switchTeam: (id: string) => void
+  openTeams: () => void
+  me: Member; demo: boolean; logout?: () => void; setTab: (t: Tab) => void }
 export const ShellContext = createContext<Shell | null>(null)
 export const useShell = () => useContext(ShellContext)!
 
@@ -32,13 +39,14 @@ function MeMenu() {
         <Avatar member={me} size={32} />
       </button>
       {open && (
-        <div className="me-pop" role="menu">
+        <div className="me-pop" aria-label="내 계정 메뉴">
           <div className="me-pop-head">
             <b>{me.name}</b>
             <span className="muted small">{me.email}</span>
             {demo && <span className="tag warn">데모 모드</span>}
           </div>
-          {logout && <button role="menuitem" className="me-pop-item" onClick={logout}><IconLogout size={18} /> 로그아웃</button>}
+          <TeamSwitcher />
+          {logout && <button className="me-pop-item" onClick={logout}><IconLogout size={18} /> 로그아웃</button>}
         </div>
       )}
     </div>
@@ -65,6 +73,7 @@ export function Sidebar({ tab }: { tab: Tab }) {
   return (
     <aside className="sidebar">
       <div className="brand"><span className="brand-logo"><IconBoard size={18} /></span>팀 업무 대시보드</div>
+      <TeamSwitcher />
       <nav className="side-nav" aria-label="메뉴">
         {TABS.map(({ id, label, Icon }) => (
           <button key={id} className={'side-link' + (tab === id ? ' on' : '')} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>

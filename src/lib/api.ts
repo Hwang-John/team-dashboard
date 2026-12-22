@@ -1,6 +1,6 @@
 // 데이터 접근 계층. 실제 서비스는 Supabase, 로컬 개발(환경변수 없음)에서는 브라우저 저장소 데모.
 import { DEMO_MODE, supabase } from './supabase'
-import type { BoardColumn, CalEvent, Member, Task } from '../types'
+import type { AppContext, BoardColumn, CalEvent, Member, Task } from '../types'
 
 export interface Snapshot {
   members: Member[]
@@ -13,15 +13,18 @@ type Table = 'members' | 'board_columns' | 'tasks' | 'events'
 type Row = { id: string } & Record<string, unknown>
 
 export interface Api {
-  loadAll(): Promise<Snapshot>
-  insert<T>(table: Table, row: Partial<T>): Promise<void>
+  context(): Promise<AppContext>
+  createTeam(name: string, leaderName: string, leaderEmail: string): Promise<void>
+  renameTeam(id: string, name: string): Promise<void>
+  loadAll(teamId: string): Promise<Snapshot>
+  insert<T>(teamId: string, table: Table, row: Partial<T>): Promise<void>
   update<T>(table: Table, id: string, patch: Partial<T>): Promise<void>
   remove(table: Table, id: string): Promise<void>
-  subscribe(onChange: () => void): () => void
-  syncCalendars(): Promise<void>
-  startCalendarConnect(calendarId: string): Promise<string>
+  subscribe(teamId: string, onChange: () => void): () => void
+  syncCalendars(teamId: string): Promise<void>
+  startCalendarConnect(teamId: string, calendarId: string): Promise<string>
   confirmCalendar(state: string): Promise<{ count: number; email: string }>
-  disconnectCalendar(): Promise<void>
+  disconnectCalendar(teamId: string): Promise<void>
 }
 
 // ---------------- Supabase ----------------
@@ -49,21 +52,35 @@ async function callFunction<T>(name: string, body: Record<string, unknown>): Pro
 }
 
 const supabaseApi: Api = {
-  async loadAll() {
+  async context() {
+    const { data, error } = await supabase!.rpc('my_context')
+    if (error) throw new Error(friendly(error.message))
+    return data as AppContext
+  },
+  async createTeam(name, leaderName, leaderEmail) {
+    const { error } = await supabase!.rpc('create_team', { p_name: name, p_leader_name: leaderName, p_leader_email: leaderEmail })
+    if (error) throw new Error(friendly(error.message))
+  },
+  async renameTeam(id, name) {
+    const { data, error } = await supabase!.from('teams').update({ name }).eq('id', id).select('id')
+    if (error) throw new Error(friendly(error.message))
+    if (!data.length) throw new Error('팀 이름을 바꿀 권한이 없습니다.')
+  },
+  async loadAll(teamId) {
     const sb = supabase!
     const since = new Date(Date.now() - 120 * 86400_000).toISOString()
     const [m, c, t, e] = await Promise.all([
-      sb.from('members').select('*').order('created_at'),
-      sb.from('board_columns').select('*').order('position'),
-      sb.from('tasks').select('*').order('position'),
-      sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').gte('end_at', since).order('start_at').limit(5000),
+      sb.from('members').select('*').eq('team_id', teamId).order('created_at'),
+      sb.from('board_columns').select('*').eq('team_id', teamId).order('position'),
+      sb.from('tasks').select('*').eq('team_id', teamId).order('position'),
+      sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').eq('team_id', teamId).gte('end_at', since).order('start_at').limit(5000),
     ])
     const err = m.error || c.error || t.error || e.error
     if (err) throw new Error(friendly(err.message))
     return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks: t.data as Task[], events: e.data as CalEvent[] }
   },
-  async insert(table, row) {
-    const { error } = await supabase!.from(table).insert(row as object)
+  async insert(teamId, table, row) {
+    const { error } = await supabase!.from(table).insert({ ...(row as object), team_id: teamId })
     if (error) throw new Error(friendly(error.message))
   },
   async update(table, id, patch) {
@@ -74,13 +91,13 @@ const supabaseApi: Api = {
     const { error } = await supabase!.from(table).delete().eq('id', id)
     if (error) throw new Error(friendly(error.message))
   },
-  subscribe(onChange) {
+  subscribe(teamId, onChange) {
     let timer: number | undefined
     const debounced = () => {
       window.clearTimeout(timer)
       timer = window.setTimeout(onChange, 250)
     }
-    const ch = supabase!.channel('workspace')
+    const ch = supabase!.channel('workspace-' + teamId)
     for (const table of ['members', 'board_columns', 'tasks', 'events']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, debounced)
     }
@@ -90,24 +107,28 @@ const supabaseApi: Api = {
       supabase!.removeChannel(ch)
     }
   },
-  async syncCalendars() {
-    await callFunction('calendar-sync', {})
+  async syncCalendars(teamId) {
+    await callFunction('calendar-sync', { team_id: teamId })
   },
-  async startCalendarConnect(calendarId) {
-    const r = await callFunction<{ url: string }>('google-connect', { action: 'start', calendar_id: calendarId })
+  async startCalendarConnect(teamId, calendarId) {
+    const r = await callFunction<{ url: string }>('google-connect', { action: 'start', team_id: teamId, calendar_id: calendarId })
     if (!/^https:\/\/accounts\.google\.com\//.test(r.url)) throw new Error('잘못된 연결 주소입니다.')
     return r.url
   },
   async confirmCalendar(state) {
     return callFunction<{ count: number; email: string }>('google-connect', { action: 'confirm', state })
   },
-  async disconnectCalendar() {
-    await callFunction('google-connect', { action: 'disconnect' })
+  async disconnectCalendar(teamId) {
+    await callFunction('google-connect', { action: 'disconnect', team_id: teamId })
   },
 }
 
 // ---------------- Demo (localStorage) ----------------
-const DEMO_KEY = 'team-dashboard-demo-v1'
+const DEMO_TEAMS_KEY = 'team-dashboard-demo-teams'
+let demoTeam = 'demo'
+const demoKey = () => 'team-dashboard-demo-v1' + (demoTeam === 'demo' ? '' : '-' + demoTeam)
+const readDemoTeams = (): AppContext['teams'] =>
+  JSON.parse(localStorage.getItem(DEMO_TEAMS_KEY) ?? 'null') ?? [{ id: 'demo', name: '데모팀', member: true, member_count: 3 }]
 const listeners = new Set<() => void>()
 
 function seed(): Snapshot {
@@ -146,18 +167,19 @@ function seed(): Snapshot {
 
 function readDemo(): Snapshot {
   try {
-    const raw = localStorage.getItem(DEMO_KEY)
+    const raw = localStorage.getItem(demoKey())
     if (raw) return JSON.parse(raw)
   } catch {
     /* ignore */
   }
   const s = seed()
-  localStorage.setItem(DEMO_KEY, JSON.stringify(s))
+  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [] }) // 새 팀은 빈 보드
+  localStorage.setItem(demoKey(), JSON.stringify(s))
   return s
 }
 
 function writeDemo(s: Snapshot) {
-  localStorage.setItem(DEMO_KEY, JSON.stringify(s))
+  localStorage.setItem(demoKey(), JSON.stringify(s))
   listeners.forEach((l) => l())
 }
 
@@ -171,11 +193,22 @@ function demoCompletedAt(s: Snapshot, t: Task, prev?: Task) {
 }
 
 const demoApi: Api = {
-  async loadAll() {
+  async context() {
+    return { owner: true, teams: readDemoTeams() }
+  },
+  async createTeam(name, _leader, email) {
+    const t = { id: crypto.randomUUID(), name, member: email === 'demo@example.com', member_count: 1 }
+    localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify([...readDemoTeams(), t]))
+  },
+  async renameTeam(id, name) {
+    localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify(readDemoTeams().map((t) => (t.id === id ? { ...t, name } : t))))
+  },
+  async loadAll(teamId) {
+    demoTeam = teamId
     const s = readDemo()
     return { ...s, columns: [...s.columns].sort((a, b) => a.position - b.position), tasks: [...s.tasks].sort((a, b) => a.position - b.position) }
   },
-  async insert(table, row) {
+  async insert(_teamId, table, row) {
     const s = readDemo()
     const list = s[keyOf[table]] as unknown as Row[]
     if (table === 'members' && list.some((m) => m.email && m.email === (row as Row).email)) throw new Error('이미 등록된 이메일입니다.')
@@ -204,7 +237,7 @@ const demoApi: Api = {
     if (table === 'members') s.tasks.forEach((t) => t.assignee_id === id && (t.assignee_id = null))
     writeDemo(s)
   },
-  subscribe(onChange) {
+  subscribe(_teamId, onChange) {
     listeners.add(onChange)
     return () => listeners.delete(onChange)
   },

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { DEMO_MODE, appUrl, supabase } from './lib/supabase'
 import { api } from './lib/api'
@@ -8,6 +8,10 @@ import { CalendarView } from './components/CalendarView'
 import { Members } from './components/Members'
 import { Archive } from './components/Archive'
 import { BottomNav, ShellContext, Sidebar, TABS, type Tab } from './components/shell'
+import { TeamsModal } from './components/Teams'
+import type { AppContext, Team } from './types'
+
+const TEAM_KEY = 'td-team'
 
 function initialTab(): Tab {
   const h = window.location.hash.replace('#', '')
@@ -110,32 +114,106 @@ export default function App() {
   }, [session, calendarReturn])
 
   const signedIn = DEMO_MODE || !!session
-  const ws = useWorkspace(signedIn)
+  const email = DEMO_MODE ? 'demo@example.com' : session?.user.email?.toLowerCase()
+
+  // 내가 속한 팀 목록 (운영자는 전체 팀 이름까지)
+  const [ctx, setCtx] = useState<{ email: string; data: AppContext } | null>(null)
+  const [ctxError, setCtxError] = useState<string | null>(null)
+  const [teamId, setTeamId] = useState(() => localStorage.getItem(TEAM_KEY))
+  const [teamsOpen, setTeamsOpen] = useState(false)
+  const loadContext = useCallback(async () => {
+    if (!email) return
+    setCtxError(null)
+    try {
+      setCtx({ email, data: await api.context() })
+    } catch (e) {
+      setCtxError(e instanceof Error ? e.message : '팀 정보를 불러오지 못했습니다.')
+    }
+  }, [email])
+  useEffect(() => {
+    loadContext()
+  }, [loadContext])
 
   if (!DEMO_MODE && !supabase) return <NotConfigured />
   if (DEMO_MODE && !import.meta.env.DEV) return <NotConfigured />
   if (!authReady) return <div className="center-screen muted">불러오는 중…</div>
-  if (!signedIn) return <Login message={authError} />
-  if (ws.loading) return <div className="center-screen muted">불러오는 중…</div>
-
-  const email = DEMO_MODE ? 'demo@example.com' : session!.user.email?.toLowerCase()
-  const me = ws.members.find((m) => m.email && m.email === email)
-  const logout = () => supabase?.auth.signOut()
-
-  if (!me) {
+  if (!signedIn || !email) return <Login message={authError} />
+  if (ctx?.email !== email) {
+    if (!ctxError) return <div className="center-screen muted">불러오는 중…</div>
     return (
       <div className="center-screen">
         <div className="login-card">
-          <h1>접근 권한이 없습니다</h1>
-          <p className="muted">{email} 계정은 팀원으로 등록되어 있지 않아요. 관리자에게 등록을 요청하세요.</p>
-          <button className="btn" onClick={logout}>다른 계정으로 로그인</button>
+          <h1>불러오지 못했습니다</h1>
+          <p className="muted">{ctxError}</p>
+          <button className="btn" onClick={loadContext}>다시 시도</button>
         </div>
       </div>
     )
   }
 
+  const { owner, teams } = ctx.data
+  const mine = teams.filter((t) => t.member)
+  const team = mine.find((t) => t.id === teamId) ?? mine[0]
+  const logout = () => supabase?.auth.signOut()
+  const switchTeam = (id: string) => {
+    localStorage.setItem(TEAM_KEY, id)
+    setTeamId(id)
+  }
+  const modal = teamsOpen && owner && <TeamsModal teams={teams} onChanged={loadContext} onClose={() => setTeamsOpen(false)} />
+
+  if (!team) {
+    return (
+      <>
+        <NoAccess email={email} logout={logout}>
+          {owner && <button className="btn primary" onClick={() => setTeamsOpen(true)}>팀 관리</button>}
+        </NoAccess>
+        {modal}
+      </>
+    )
+  }
   return (
-    <ShellContext.Provider value={{ me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab }}>
+    <>
+      <TeamApp key={team.id} team={team} teams={teams} owner={owner} email={email} tab={tab} setTab={setTab} notice={notice} logout={logout} switchTeam={switchTeam} openTeams={() => setTeamsOpen(true)} />
+      {modal}
+    </>
+  )
+}
+
+function NoAccess({ email, logout, children }: { email: string; logout: () => void; children?: ReactNode }) {
+  return (
+    <div className="center-screen">
+      <div className="login-card">
+        <h1>접근 권한이 없습니다</h1>
+        <p className="muted">{email} 계정은 팀원으로 등록되어 있지 않아요. 팀 관리자에게 등록을 요청하세요.</p>
+        {children}
+        <button className="btn" onClick={logout}>다른 계정으로 로그인</button>
+      </div>
+    </div>
+  )
+}
+
+type TeamAppProps = {
+  team: Team
+  teams: Team[]
+  owner: boolean
+  email: string
+  tab: Tab
+  setTab: (t: Tab) => void
+  notice: string | null
+  logout: () => void
+  switchTeam: (id: string) => void
+  openTeams: () => void
+}
+
+/** 선택한 팀 하나의 화면 */
+function TeamApp({ team, teams, owner, email, tab, setTab, notice, logout, switchTeam, openTeams }: TeamAppProps) {
+  const ws = useWorkspace(team.id)
+  if (ws.loading) return <div className="center-screen muted">불러오는 중…</div>
+  const me = ws.members.find((m) => m.email === email)
+  if (!me) return <NoAccess email={email} logout={logout} />
+
+  return (
+    <ShellContext.Provider value={{ team, teams, owner, switchTeam, openTeams, me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab }}>
       <div className="app">
         <Sidebar tab={tab} />
         <main className="main">
