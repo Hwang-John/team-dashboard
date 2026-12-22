@@ -16,6 +16,8 @@ export interface Api {
   context(): Promise<AppContext>
   createTeam(name: string, leaderName: string, leaderEmail: string): Promise<void>
   renameTeam(id: string, name: string): Promise<void>
+  deleteTeam(id: string, confirmName: string): Promise<void>
+  restoreTeam(id: string): Promise<void>
   loadAll(teamId: string): Promise<Snapshot>
   insert<T>(teamId: string, table: Table, row: Partial<T>): Promise<void>
   update<T>(table: Table, id: string, patch: Partial<T>): Promise<void>
@@ -77,6 +79,14 @@ const supabaseApi: Api = {
     const { data, error } = await supabase!.from('teams').update({ name }).eq('id', id).select('id')
     if (error) throw new Error(friendly(error.message))
     if (!data.length) throw new Error('팀 이름을 바꿀 권한이 없습니다.')
+  },
+  async deleteTeam(id, confirmName) {
+    const { error } = await supabase!.rpc('delete_team', { p_team: id, p_confirm: confirmName })
+    if (error) throw new Error(friendly(error.message))
+  },
+  async restoreTeam(id) {
+    const { error } = await supabase!.rpc('restore_team', { p_team: id })
+    if (error) throw new Error(friendly(error.message))
   },
   async loadAll(teamId) {
     const sb = supabase!
@@ -216,6 +226,16 @@ const demoApi: Api = {
   },
   async renameTeam(id, name) {
     localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify(readDemoTeams().map((t) => (t.id === id ? { ...t, name } : t))))
+  },
+  async deleteTeam(id, confirmName) {
+    const t = readDemoTeams().find((x) => x.id === id)
+    if (!t || t.deleted_at) throw new Error('이미 삭제되었거나 없는 팀입니다.')
+    if (t.member) throw new Error('내가 속한 팀은 삭제할 수 없습니다.')
+    if (confirmName.trim() !== t.name) throw new Error('팀 이름이 일치하지 않습니다.')
+    localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify(readDemoTeams().map((x) => (x.id === id ? { ...x, deleted_at: new Date().toISOString() } : x))))
+  },
+  async restoreTeam(id) {
+    localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify(readDemoTeams().map((x) => (x.id === id ? { ...x, deleted_at: null } : x))))
   },
   async loadAll(teamId) {
     demoTeam = teamId

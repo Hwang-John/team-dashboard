@@ -12,6 +12,8 @@ export function TeamsModal({ teams, onChanged, onClose }: { teams: Team[]; onCha
   const [leader, setLeader] = useState('')
   const [email, setEmail] = useState('')
   const [names, setNames] = useState<Record<string, string>>({})
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [confirmName, setConfirmName] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())
@@ -47,12 +49,30 @@ export function TeamsModal({ teams, onChanged, onClose }: { teams: Team[]; onCha
     if (await act(() => api.renameTeam(t.id, next), `팀 이름을 ‘${next}’(으)로 바꿨어요.`)) setNames(({ [t.id]: _done, ...rest }) => rest)
   }
 
+  const remove = async (t: Team) => {
+    if (await act(() => api.deleteTeam(t.id, confirmName), `‘${t.name}’ 팀을 삭제했어요. ${purgeDate(new Date().toISOString())}까지는 복구할 수 있어요.`)) {
+      setDeleting(null)
+      setConfirmName('')
+    }
+  }
+  const restore = (t: Team) => act(() => api.restoreTeam(t.id), `‘${t.name}’ 팀을 복구했어요.`)
+  const sorted = [...teams].sort((a, b) => Number(!!a.deleted_at) - Number(!!b.deleted_at))
+
   return (
     <Modal title="팀 관리" onClose={onClose}>
       {msg && <p className={'hint' + (msg.ok ? '' : ' error')} role="status">{msg.text}</p>}
       <ul className="team-list">
-        {teams.map((t) => {
+        {sorted.map((t) => {
           const value = names[t.id] ?? t.name
+          if (t.deleted_at) {
+            return (
+              <li key={t.id} className="team-deleted">
+                <span className="team-deleted-name">{t.name}</span>
+                <span className="muted small">삭제됨 · {purgeDate(t.deleted_at)} 완전 삭제</span>
+                <button className="btn small" disabled={busy} onClick={() => restore(t)}>복구</button>
+              </li>
+            )
+          }
           return (
             <li key={t.id}>
               <input value={value} maxLength={40} aria-label={`${t.name} 팀 이름`} onChange={(e) => setNames({ ...names, [t.id]: e.target.value })} />
@@ -60,6 +80,21 @@ export function TeamsModal({ teams, onChanged, onClose }: { teams: Team[]; onCha
                 <button className="btn small" disabled={busy} onClick={() => rename(t)}>이름 저장</button>
               ) : (
                 <span className="muted small">{t.member_count}명{!t.member && ' · 소속 아님'}</span>
+              )}
+              {!t.member && deleting !== t.id && (
+                <button className="btn small danger-text" disabled={busy} onClick={() => { setDeleting(t.id); setConfirmName(''); setMsg(null) }}>삭제</button>
+              )}
+              {deleting === t.id && (
+                <div className="team-confirm" role="group" aria-label={`${t.name} 팀 삭제 확인`}>
+                  <p className="hint error">
+                    삭제하면 이 팀 사람들은 바로 들어올 수 없고 캘린더 동기화도 멈춰요. 30일 동안은 여기서 복구할 수 있고, 그 뒤에는 업무·일정·팀원 정보가 모두 지워져요.
+                  </p>
+                  <input value={confirmName} onChange={(e) => setConfirmName(e.target.value)} placeholder={t.name} aria-label="확인을 위해 팀 이름 입력" autoFocus />
+                  <div className="team-confirm-actions">
+                    <button className="btn small" onClick={() => setDeleting(null)}>취소</button>
+                    <button className="btn small danger" disabled={busy || confirmName.trim() !== t.name} onClick={() => remove(t)}>팀 삭제</button>
+                  </div>
+                </div>
               )}
             </li>
           )
@@ -83,6 +118,12 @@ export function TeamsModal({ teams, onChanged, onClose }: { teams: Team[]; onCha
       </button>
     </Modal>
   )
+}
+
+/** 완전 삭제 예정일 (삭제 후 30일) */
+function purgeDate(deletedAt: string) {
+  const d = new Date(new Date(deletedAt).getTime() + 30 * 86400_000)
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`
 }
 
 /** 현재 팀 이름 + (여러 팀 소속이면) 팀 전환 + (운영자면) 팀 관리 */

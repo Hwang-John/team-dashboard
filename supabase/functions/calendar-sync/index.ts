@@ -1,6 +1,6 @@
 // 연결된 팀원의 구글 캘린더를 대시보드로 가져온다.
 // 호출 주체: (1) 로그인한 팀원("지금 동기화" 버튼) → 자기 팀만  (2) 정기 크론 (x-cron-secret 헤더) → 모든 팀
-import { adminClient, corsHeaders, isCronCall, json, markSyncError, pickMember, requireMemberships, syncMemberCalendar } from '../_shared/common.ts'
+import { activeTeamIds, adminClient, corsHeaders, isCronCall, json, markSyncError, pickMember, requireMemberships, syncMemberCalendar } from '../_shared/common.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) })
@@ -15,7 +15,9 @@ Deno.serve(async (req) => {
     query = query.eq('members.team_id', member.team_id)
   }
 
-  const { data: creds, error } = await query
+  const [{ data: rows, error }, active] = await Promise.all([query, activeTeamIds(db)])
+  // 삭제된 팀(복구 대기 중)은 동기화하지 않는다
+  const creds = (rows ?? []).filter((c) => active.has((c.members as unknown as { team_id: string }).team_id))
   if (error) {
     console.error('credential lookup failed', error.message)
     return json(req, { error: '동기화할 캘린더를 불러오지 못했습니다.' }, 500)

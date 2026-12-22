@@ -48,7 +48,7 @@ export function adminClient(): SupabaseClient {
 
 export type MemberRow = { id: string; team_id: string; email: string | null; role: string; name: string }
 
-/** 요청자의 JWT를 검증하고, 그 사람이 속한 모든 팀의 팀원 정보를 돌려준다. */
+/** 요청자의 JWT를 검증하고, 그 사람이 속한 (삭제되지 않은) 모든 팀의 팀원 정보를 돌려준다. */
 export async function requireMemberships(req: Request, db: SupabaseClient): Promise<MemberRow[]> {
   const auth = req.headers.get('authorization') ?? ''
   const token = auth.replace(/^Bearer\s+/i, '')
@@ -57,7 +57,18 @@ export async function requireMemberships(req: Request, db: SupabaseClient): Prom
   const email = data?.user?.email?.toLowerCase()
   if (error || !email) return []
   const { data: members } = await db.from('members').select('id, team_id, email, role, name').eq('email', email)
-  return members ?? []
+  if (!members?.length) return []
+  const active = await activeTeamIds(db, [...new Set(members.map((m) => m.team_id))])
+  return members.filter((m) => active.has(m.team_id))
+}
+
+/** 삭제되지 않은 팀 id 목록 (ids를 주면 그중에서만) */
+export async function activeTeamIds(db: SupabaseClient, ids?: string[]): Promise<Set<string>> {
+  let q = db.from('teams').select('id').is('deleted_at', null)
+  if (ids) q = q.in('id', ids)
+  const { data, error } = await q
+  if (error) throw new Error('team lookup failed')
+  return new Set((data ?? []).map((t) => t.id as string))
 }
 
 /** 요청한 팀의 소속 정보. 팀을 지정하지 않으면 한 팀에만 속한 경우에 한해 그 팀으로 본다. */
