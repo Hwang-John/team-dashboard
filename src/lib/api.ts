@@ -51,6 +51,18 @@ async function callFunction<T>(name: string, body: Record<string, unknown>): Pro
   return data as T
 }
 
+const PAGE = 1000
+/** Supabase는 한 번에 1,000건까지만 돌려주므로 끝까지 나눠서 불러온다 (말없이 잘리는 것 방지) */
+export async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + PAGE - 1)
+    if (error) throw new Error(friendly(error.message))
+    rows.push(...((data ?? []) as T[]))
+    if ((data?.length ?? 0) < PAGE) return rows
+  }
+}
+
 const supabaseApi: Api = {
   async context() {
     const { data, error } = await supabase!.rpc('my_context')
@@ -69,15 +81,17 @@ const supabaseApi: Api = {
   async loadAll(teamId) {
     const sb = supabase!
     const since = new Date(Date.now() - 120 * 86400_000).toISOString()
-    const [m, c, t, e] = await Promise.all([
+    const [m, c, tasks, events] = await Promise.all([
       sb.from('members').select('*').eq('team_id', teamId).order('created_at'),
       sb.from('board_columns').select('*').eq('team_id', teamId).order('position'),
-      sb.from('tasks').select('*').eq('team_id', teamId).order('position'),
-      sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').eq('team_id', teamId).gte('end_at', since).order('start_at').limit(5000),
+      allRows<Task>((from, to) => sb.from('tasks').select('*').eq('team_id', teamId).order('position').order('id').range(from, to)),
+      allRows<CalEvent>((from, to) =>
+        sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').eq('team_id', teamId).gte('end_at', since).order('start_at').order('id').range(from, to),
+      ),
     ])
-    const err = m.error || c.error || t.error || e.error
+    const err = m.error || c.error
     if (err) throw new Error(friendly(err.message))
-    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks: t.data as Task[], events: e.data as CalEvent[] }
+    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events }
   },
   async insert(teamId, table, row) {
     const { error } = await supabase!.from(table).insert({ ...(row as object), team_id: teamId })
