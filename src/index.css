@@ -64,7 +64,7 @@ button { touch-action: manipulation; }
 /* ───────── layout: 데스크톱 사이드바 / 모바일 하단 탭바 ───────── */
 .app { min-height: 100vh; display: flex; }
 .main { flex: 1; min-width: 0; }
-.sidebar { width: 232px; flex-shrink: 0; height: 100vh; position: sticky; top: 0; background: var(--surface); border-right: 1px solid var(--border); padding: 20px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+.sidebar { width: 272px; flex-shrink: 0; height: 100vh; position: sticky; top: 0; background: var(--surface); border-right: 1px solid var(--border); padding: 20px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px; font-weight: 800; font-size: 15px; letter-spacing: -0.2px; }
 .brand-logo { width: 32px; height: 32px; border-radius: 9px; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; }
 .team-name { padding: 0 8px 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
@@ -169,6 +169,14 @@ button { touch-action: manipulation; }
 .due.soon { background: #fef3c7; color: #92400e; }
 
 /* 팀 공유사항 게시판 (보드 왼쪽) */
+.side-notes { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 12px 0 10px; }
+.notes-panel.at-sidebar .notes-head { padding: 10px 8px 8px 12px; }
+.notes-panel.at-sidebar .notes-compose { padding: 0 10px 10px; }
+.notes-panel.at-sidebar { width: auto; flex: 1; border-radius: 12px; background: var(--surface-3); border-color: var(--border-soft); }
+.notes-panel.at-sidebar.collapsed { flex: 0 0 auto; }
+.notes-panel.at-sidebar .notes-compose { border-bottom-color: var(--border); }
+.notes-panel.at-sidebar .notes-list { padding: 8px 8px 10px; }
+.notes-panel.at-sidebar .note { padding: 9px 8px 4px 10px; }
 .notes-panel { width: 280px; flex-shrink: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .notes-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 14px; color: var(--text-2); }
 .notes-head h3 { font-size: 14px; font-weight: 800; color: var(--text); }
@@ -195,10 +203,6 @@ button { touch-action: manipulation; }
 .note-foot .icon-btn.on { color: #b45309; background: #fef3c7; }
 .icon-btn.danger-hover:hover { color: var(--danger-ink); background: var(--danger-soft); }
 .note-edit { display: flex; flex-direction: column; gap: 8px; }
-.notes-rail { width: 44px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; cursor: pointer; color: var(--text-2); }
-.notes-rail:hover { background: var(--surface-3); }
-.notes-rail-label { writing-mode: vertical-rl; font-weight: 700; font-size: 13px; letter-spacing: 2px; }
-.notes-rail-count { font-size: 11px; font-weight: 800; background: var(--primary); color: #fff; border-radius: 99px; padding: 1px 6px; }
 
 .board-side { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -400,9 +404,7 @@ ol.steps a { color: var(--primary); }
   .board { min-height: 420px; }
   .column { max-height: 70vh; }
   .board-side { width: auto; flex-direction: row; flex-wrap: wrap; overflow: visible; }
-  .notes-panel { width: auto; max-height: 460px; }
-  .notes-rail { width: auto; flex-direction: row; justify-content: flex-start; padding: 10px 14px; }
-  .notes-rail-label { writing-mode: horizontal-tb; letter-spacing: 0; }
+  .notes-panel.at-board { width: auto; max-height: 460px; }
   .board-side > * { flex: 1 1 280px; }
   .calendar-page { flex-direction: column; }
   .cal-side { width: 100%; position: static; flex-direction: row; flex-wrap: wrap; }

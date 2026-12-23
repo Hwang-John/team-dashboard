@@ -68,7 +68,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
   )
 }
 
-export function Sidebar({ tab }: { tab: Tab }) {
+export function Sidebar({ tab, notes }: { tab: Tab; notes?: ReactNode }) {
   const { me, logout, demo, setTab } = useShell()
   return (
     <aside className="sidebar">
@@ -81,7 +81,7 @@ export function Sidebar({ tab }: { tab: Tab }) {
           </button>
         ))}
       </nav>
-      <span className="spacer" />
+      {notes ? <div className="side-notes">{notes}</div> : <span className="spacer" />}
       {demo && <span className="tag warn">데모 모드 (이 브라우저에만 저장)</span>}
       <div className="side-me">
         <Avatar member={me} size={32} />

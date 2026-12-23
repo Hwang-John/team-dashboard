@@ -3,7 +3,7 @@ import type { Workspace } from '../hooks/useWorkspace'
 import type { Member, Note } from '../types'
 import { NOTE_TTL_DAYS } from '../types'
 import { Avatar } from './ui'
-import { IconChevronLeft, IconChevronRight, IconEdit, IconPin, IconTrash } from './icons'
+import { IconChevronDown, IconChevronUp, IconEdit, IconPin, IconTrash } from './icons'
 
 const DAY = 86400_000
 const COLLAPSE_KEY = 'td-notes-collapsed'
@@ -93,7 +93,7 @@ function NoteItem({ ws, note, me, member, now }: { ws: Workspace; note: Note; me
       )}
       {!editing && (
         <div className="note-foot">
-          <span className="note-left">{note.pinned ? '고정됨 · 자동 삭제 안 됨' : leftLabel(note, now)}</span>
+          <span className="note-left">{note.pinned ? '고정됨' : leftLabel(note, now)}</span>
           <button className={'icon-btn' + (note.pinned ? ' on' : '')} onClick={() => ws.pinNote(note.id, !note.pinned)} aria-pressed={note.pinned} aria-label={note.pinned ? '고정 해제' : '상단 고정'} title={note.pinned ? '고정 해제' : '상단 고정'}>
             <IconPin size={16} />
           </button>
@@ -111,14 +111,15 @@ function NoteItem({ ws, note, me, member, now }: { ws: Workspace; note: Note; me
   )
 }
 
-/** 보드 왼쪽 '팀 공유사항' 게시판 */
-export function NotesPanel({ ws, me, mobile }: { ws: Workspace; me: Member; mobile: boolean }) {
+/** '팀 공유사항' 게시판. 데스크톱은 왼쪽 메뉴 아래(sidebar), 휴대폰은 보드 위(board) */
+export function NotesPanel({ ws, me, placement }: { ws: Workspace; me: Member; placement: 'sidebar' | 'board' }) {
+  const key = COLLAPSE_KEY + '-' + placement
   const [collapsed, setCollapsed] = useState(() => {
-    const v = localStorage.getItem(COLLAPSE_KEY)
-    return v === null ? mobile : v === '1'
+    const v = localStorage.getItem(key)
+    return v === null ? placement === 'board' : v === '1'
   })
   const toggle = () => {
-    localStorage.setItem(COLLAPSE_KEY, collapsed ? '0' : '1')
+    localStorage.setItem(key, collapsed ? '0' : '1')
     setCollapsed(!collapsed)
   }
   const [draft, setDraft] = useState('')
@@ -153,19 +154,8 @@ export function NotesPanel({ ws, me, mobile }: { ws: Workspace; me: Member; mobi
     setPosting(false)
   }
 
-  if (collapsed && !mobile) {
-    return (
-      <button className="notes-rail" onClick={toggle} aria-label="팀 공유사항 펼치기" title="팀 공유사항 펼치기">
-        <IconChevronRight size={16} />
-        <IconPin size={18} />
-        <span className="notes-rail-label">팀 공유사항</span>
-        {notes.length > 0 && <span className="notes-rail-count">{notes.length}</span>}
-      </button>
-    )
-  }
-
   return (
-    <section className={'notes-panel' + (collapsed ? ' collapsed' : '')} aria-label="팀 공유사항">
+    <section className={'notes-panel at-' + placement + (collapsed ? ' collapsed' : '')} aria-label="팀 공유사항">
       <div className="notes-head">
         <IconPin size={16} />
         <h3>팀 공유사항</h3>
@@ -173,7 +163,7 @@ export function NotesPanel({ ws, me, mobile }: { ws: Workspace; me: Member; mobi
         {collapsed && pinnedCount > 0 && <span className="muted small">고정 {pinnedCount}</span>}
         <span className="spacer" />
         <button className="icon-btn" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? '펼치기' : '접기'} title={collapsed ? '펼치기' : '접기'}>
-          {mobile ? (collapsed ? '▾' : '▴') : <IconChevronLeft size={16} />}
+          {collapsed ? <IconChevronDown size={16} /> : <IconChevronUp size={16} />}
         </button>
       </div>
       {!collapsed && (
@@ -182,8 +172,8 @@ export function NotesPanel({ ws, me, mobile }: { ws: Workspace; me: Member; mobi
             <textarea
               value={draft}
               maxLength={2000}
-              rows={3}
-              placeholder="팀에 공유할 내용을 남겨 주세요 (Ctrl+Enter로 등록)"
+              rows={placement === 'sidebar' ? 2 : 3}
+              placeholder="팀에 공유할 내용 (Ctrl+Enter 등록)"
               aria-label="새 메모"
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -191,7 +181,7 @@ export function NotesPanel({ ws, me, mobile }: { ws: Workspace; me: Member; mobi
               }}
             />
             <div className="notes-compose-foot">
-              <span className="hint">고정 안 하면 {NOTE_TTL_DAYS}일 뒤 자동 삭제</span>
+              <span className="hint">고정 안 하면 {NOTE_TTL_DAYS}일 뒤 삭제</span>
               <button className="btn primary" onClick={post} disabled={!draft.trim() || posting}>{posting ? '등록 중…' : '등록'}</button>
             </div>
           </div>

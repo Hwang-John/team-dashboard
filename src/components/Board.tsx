@@ -472,7 +472,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       )}
 
       <div className="board-split">
-        <NotesPanel ws={ws} me={me} mobile={isMobile} />
+        {isMobile && <NotesPanel ws={ws} me={me} placement="board" />}
         <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragContainers(null) }}>
           <div className={isMobile ? 'board-mobile' : 'board'}>
             <SortableContext items={isMobile ? [] : columnIds} strategy={horizontalListSortingStrategy}>
