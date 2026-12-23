@@ -18,7 +18,9 @@ type Shell = {
   owner: boolean
   switchTeam: (id: string) => void
   openTeams: () => void
-  me: Member; demo: boolean; logout?: () => void; setTab: (t: Tab) => void }
+  me: Member; demo: boolean; logout?: () => void; setTab: (t: Tab) => void
+  /** 화면 위 알림 종 */
+  bell?: ReactNode }
 export const ShellContext = createContext<Shell | null>(null)
 export const useShell = () => useContext(ShellContext)!
 
@@ -63,6 +65,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
       </div>
       <span className="spacer" />
       {actions}
+      {useShell().bell}
       <MeMenu />
     </div>
   )

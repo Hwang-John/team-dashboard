@@ -80,6 +80,17 @@ export interface Note {
   clock_at: string
 }
 
+/** 업무 배정 알림 (서버가 만들고, 본인 것만 보임) */
+export interface AppNotification {
+  id: string
+  kind: 'task_assigned'
+  task_id: string | null
+  actor_name: string
+  title: string
+  read_at: string | null
+  created_at: string
+}
+
 /** 고정하지 않은 메모는 기준 시각부터 이 기간이 지나면 삭제 */
 export const NOTE_TTL_DAYS = 5
 

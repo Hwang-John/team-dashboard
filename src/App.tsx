@@ -10,6 +10,7 @@ import { Archive } from './components/Archive'
 import { BottomNav, ShellContext, Sidebar, TABS, type Tab } from './components/shell'
 import { TeamsModal } from './components/Teams'
 import { NotesPanel } from './components/Notes'
+import { NotificationBell } from './components/Notifications'
 import type { AppContext, Team } from './types'
 
 const TEAM_KEY = 'td-team'
@@ -214,7 +215,7 @@ function TeamApp({ team, teams, owner, email, tab, setTab, notice, logout, switc
   if (!me) return <NoAccess email={email} logout={logout} />
 
   return (
-    <ShellContext.Provider value={{ team, teams, owner, switchTeam, openTeams, me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab }}>
+    <ShellContext.Provider value={{ team, teams, owner, switchTeam, openTeams, me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab, bell: <NotificationBell ws={ws} /> }}>
       <div className="app">
         <Sidebar tab={tab} notes={<NotesPanel ws={ws} me={me} placement="sidebar" />} />
         <main className="main">

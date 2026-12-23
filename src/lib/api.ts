@@ -1,6 +1,6 @@
 // 데이터 접근 계층. 실제 서비스는 Supabase, 로컬 개발(환경변수 없음)에서는 브라우저 저장소 데모.
 import { DEMO_MODE, supabase } from './supabase'
-import type { AppContext, BoardColumn, CalEvent, Member, Note, Task } from '../types'
+import type { AppContext, AppNotification, BoardColumn, CalEvent, Member, Note, Task } from '../types'
 
 export interface Snapshot {
   members: Member[]
@@ -8,9 +8,10 @@ export interface Snapshot {
   tasks: Task[]
   events: CalEvent[]
   notes: Note[]
+  notifications: AppNotification[]
 }
 
-type Table = 'members' | 'board_columns' | 'tasks' | 'events' | 'notes'
+type Table = 'members' | 'board_columns' | 'tasks' | 'events' | 'notes' | 'notifications'
 type Row = { id: string } & Record<string, unknown>
 
 export interface Api {
@@ -24,6 +25,7 @@ export interface Api {
   update<T>(table: Table, id: string, patch: Partial<T>): Promise<void>
   remove(table: Table, id: string): Promise<void>
   subscribe(teamId: string, onChange: () => void): () => void
+  markNotificationsRead(ids: string[]): Promise<void>
   syncCalendars(teamId: string): Promise<void>
   startCalendarConnect(teamId: string, calendarId: string): Promise<string>
   confirmCalendar(state: string): Promise<{ count: number; email: string }>
@@ -92,7 +94,7 @@ const supabaseApi: Api = {
   async loadAll(teamId) {
     const sb = supabase!
     const since = new Date(Date.now() - 120 * 86400_000).toISOString()
-    const [m, c, tasks, events, notes] = await Promise.all([
+    const [m, c, tasks, events, notes, nf] = await Promise.all([
       sb.from('members').select('*').eq('team_id', teamId).order('created_at'),
       sb.from('board_columns').select('*').eq('team_id', teamId).order('position'),
       allRows<Task>((from, to) => sb.from('tasks').select('*').eq('team_id', teamId).order('position').order('id').range(from, to)),
@@ -100,10 +102,12 @@ const supabaseApi: Api = {
         sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').eq('team_id', teamId).gte('end_at', since).order('start_at').order('id').range(from, to),
       ),
       allRows<Note>((from, to) => sb.from('notes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).order('id').range(from, to)),
+      // 내 알림만 (서버 권한이 본인 것만 돌려줌), 최근 50개
+      sb.from('notifications').select('id,kind,task_id,actor_name,title,read_at,created_at').eq('team_id', teamId).order('created_at', { ascending: false }).limit(50),
     ])
-    const err = m.error || c.error
+    const err = m.error || c.error || nf.error
     if (err) throw new Error(friendly(err.message))
-    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events, notes }
+    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events, notes, notifications: nf.data as AppNotification[] }
   },
   async insert(teamId, table, row) {
     const { error } = await supabase!.from(table).insert({ ...(row as object), team_id: teamId })
@@ -124,7 +128,7 @@ const supabaseApi: Api = {
       timer = window.setTimeout(onChange, 250)
     }
     const ch = supabase!.channel('workspace-' + teamId)
-    for (const table of ['members', 'board_columns', 'tasks', 'events', 'notes']) {
+    for (const table of ['members', 'board_columns', 'tasks', 'events', 'notes', 'notifications']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, debounced)
     }
     ch.subscribe()
@@ -132,6 +136,11 @@ const supabaseApi: Api = {
       window.clearTimeout(timer)
       supabase!.removeChannel(ch)
     }
+  },
+  async markNotificationsRead(ids) {
+    if (!ids.length) return
+    const { error } = await supabase!.from('notifications').update({ read_at: new Date().toISOString() }).in('id', ids)
+    if (error) throw new Error(friendly(error.message))
   },
   async syncCalendars(teamId) {
     await callFunction('calendar-sync', { team_id: teamId })
@@ -193,18 +202,21 @@ function seed(): Snapshot {
     { id: 'n1', author_id: 'm1', author_name: '관리자(나)', content: '이번 주 금요일 17시 전체 회의 있어요. 각자 진행 업무 한 줄씩 정리해 와 주세요.', pinned: true, pinned_at: ago(20), created_at: ago(26), edited_at: null, clock_at: ago(26) },
     { id: 'n2', author_id: 'm2', author_name: '김팀원', content: '수료생 설문 링크 공유드려요. 오늘까지 검토 부탁드립니다!', pinned: false, pinned_at: null, created_at: ago(3), edited_at: null, clock_at: ago(3) },
   ]
-  return { members, columns, tasks, events, notes }
+  const notifications: AppNotification[] = [
+    { id: 'nf1', kind: 'task_assigned', task_id: 't3', actor_name: '팀장 김OO', title: '네트워킹데이 장소 섭외', read_at: null, created_at: ago(1) },
+  ]
+  return { members, columns, tasks, events, notes, notifications }
 }
 
 function readDemo(): Snapshot {
   try {
     const raw = localStorage.getItem(demoKey())
-    if (raw) return { notes: [], ...JSON.parse(raw) }
+    if (raw) return { notes: [], notifications: [], ...JSON.parse(raw) }
   } catch {
     /* ignore */
   }
   const s = seed()
-  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [], notes: [] }) // 새 팀은 빈 보드
+  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [], notes: [], notifications: [] }) // 새 팀은 빈 보드
   localStorage.setItem(demoKey(), JSON.stringify(s))
   return s
 }
@@ -214,7 +226,7 @@ function writeDemo(s: Snapshot) {
   listeners.forEach((l) => l())
 }
 
-const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events', notes: 'notes' }
+const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events', notes: 'notes', notifications: 'notifications' }
 
 /** 서버 트리거(notes_before_insert/update)와 같은 규칙 */
 function demoNote(s: Snapshot, row: Note, prev?: Note) {
@@ -302,6 +314,12 @@ const demoApi: Api = {
   subscribe(_teamId, onChange) {
     listeners.add(onChange)
     return () => listeners.delete(onChange)
+  },
+  async markNotificationsRead(ids) {
+    const s = readDemo()
+    const now = new Date().toISOString()
+    s.notifications.forEach((n) => ids.includes(n.id) && !n.read_at && (n.read_at = now))
+    writeDemo(s)
   },
   async syncCalendars() {
     await new Promise((r) => setTimeout(r, 400))
