@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { Suspense, lazy, useState } from 'react'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { Priority, Task } from '../types'
 import { PRIORITY_LABEL } from '../types'
 import { Field, Modal } from './ui'
-import { MarkdownEditor } from './Markdown'
+// 편집기는 업무 팝업을 열 때만 불러와 첫 화면을 가볍게 유지
+const MarkdownEditor = lazy(() => import('./Markdown').then((m) => ({ default: m.MarkdownEditor })))
 
 export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }: { ws: Workspace; task: Task | null; defaultColumn?: string; defaultAssignee?: string; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? '')
@@ -49,7 +50,7 @@ export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }:
           {task && <button className="btn danger-text" onClick={remove}>삭제</button>}
           <span className="spacer" />
           <button className="btn" onClick={onClose}>취소</button>
-          <button className="btn primary" onClick={save} disabled={!title.trim() || saving}>{saving ? '저장 중…' : '저장'}</button>
+          <button className="btn primary" onClick={save} disabled={!title.trim() || saving || description.length > 5000}>{saving ? '저장 중…' : '저장'}</button>
         </>
       }
     >
@@ -85,7 +86,9 @@ export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }:
       </div>
       <div className="field">
         <span>설명</span>
-        <MarkdownEditor value={description} onChange={setDescription} startInPreview={!!task} placeholder={'세부 내용, 링크, 메모 등\n예) - [ ] 할 일   **굵게**   [링크 글자](https://...)'} />
+        <Suspense fallback={<div className="md-box md-loading">편집기를 불러오는 중…</div>}>
+          <MarkdownEditor value={description} onChange={setDescription} placeholder="세부 내용, 링크, 메모 등" />
+        </Suspense>
       </div>
       {task && <p className="hint">마지막 수정: {new Date(task.updated_at).toLocaleString('ko-KR')}</p>}
     </Modal>
