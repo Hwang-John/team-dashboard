@@ -271,7 +271,8 @@ const demoApi: Api = {
     const s = readDemo()
     const list = s[keyOf[table]] as unknown as Row[]
     if (table === 'members' && list.some((m) => m.email && m.email === (row as Row).email)) throw new Error('이미 등록된 이메일입니다.')
-    const r = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(row as object) } as Row
+    const now = new Date().toISOString()
+    const r = { id: crypto.randomUUID(), created_at: now, ...(table === 'tasks' ? { updated_at: now } : {}), ...(row as object) } as Row
     if (table === 'tasks') demoCompletedAt(s, r as unknown as Task)
     if (table === 'notes') demoNote(s, r as unknown as Note)
     list.push(r)
@@ -283,7 +284,7 @@ const demoApi: Api = {
     const i = list.findIndex((r) => r.id === id)
     if (i >= 0) {
       const prev = list[i]
-      list[i] = { ...prev, ...(patch as object) }
+      list[i] = { ...prev, ...(patch as object), ...(table === 'tasks' ? { updated_at: new Date().toISOString() } : {}) }
       if (table === 'tasks') demoCompletedAt(s, list[i] as unknown as Task, prev as unknown as Task)
       if (table === 'notes') demoNote(s, list[i] as unknown as Note, prev as unknown as Note)
     }

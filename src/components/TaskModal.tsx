@@ -3,6 +3,7 @@ import type { Workspace } from '../hooks/useWorkspace'
 import type { Priority, Task } from '../types'
 import { PRIORITY_LABEL } from '../types'
 import { Field, Modal } from './ui'
+import { MarkdownEditor } from './Markdown'
 
 export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }: { ws: Workspace; task: Task | null; defaultColumn?: string; defaultAssignee?: string; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? '')
@@ -82,9 +83,10 @@ export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }:
           <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
         </Field>
       </div>
-      <Field label="설명">
-        <textarea rows={6} value={description} maxLength={5000} onChange={(e) => setDescription(e.target.value)} placeholder="세부 내용, 링크, 메모 등" />
-      </Field>
+      <div className="field">
+        <span>설명</span>
+        <MarkdownEditor value={description} onChange={setDescription} startInPreview={!!task} placeholder={'세부 내용, 링크, 메모 등\n예) - [ ] 할 일   **굵게**   [링크 글자](https://...)'} />
+      </div>
       {task && <p className="hint">마지막 수정: {new Date(task.updated_at).toLocaleString('ko-KR')}</p>}
     </Modal>
   )
