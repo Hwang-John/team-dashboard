@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
@@ -19,7 +19,47 @@ function normalizeUrl(raw: string): string | null {
 
 type LinkDraft = { from: number; to: number; text: string; url: string; editing: boolean }
 
-function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
+/** 편집기·보기 공통 설정. 한 번 Enter(줄바꿈)도 그대로 줄바꿈으로 보이게 함 */
+function makeExtensions(placeholder = '') {
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3] },
+      underline: false,
+      link: {
+        openOnClick: false,
+        autolink: true,
+        linkOnPaste: true, // 글자를 고른 채 주소를 붙여넣으면 그 글자에 링크
+        defaultProtocol: 'https',
+        isAllowedUri: (url, ctx) => SAFE_URL.test(url) && ctx.defaultValidate(url),
+        shouldAutoLink: (url) => SAFE_URL.test(url) || /^www\./i.test(url),
+        HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' },
+      },
+    }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Placeholder.configure({ placeholder }),
+    Markdown.configure({ markedOptions: { gfm: true, breaks: true } }),
+  ]
+}
+
+/** 읽기 전용 표시 (서식·링크 그대로, 수정 불가) */
+export function MarkdownView({ text, className }: { text: string; className?: string }) {
+  const editor = useEditor({
+    extensions: makeExtensions(),
+    content: text,
+    contentType: 'markdown',
+    editable: false,
+    editorProps: { attributes: { class: 'md md-view' + (className ? ' ' + className : '') } },
+  })
+  useEffect(() => {
+    if (editor && !editor.isDestroyed && editor.getMarkdown() !== text) editor.commands.setContent(text, { contentType: 'markdown' })
+  }, [editor, text])
+  return <EditorContent editor={editor} />
+}
+
+const COMPACT = new Set(['bold', 'italic', 'strike', 'bullet', 'task'])
+
+function Toolbar({ editor, onLink, compact }: { editor: Editor; onLink: () => void; compact?: boolean }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -49,13 +89,13 @@ function Toolbar({ editor, onLink }: { editor: Editor; onLink: () => void }) {
   ]
   return (
     <div className="md-tools" role="toolbar" aria-label="서식">
-      {tools.map((t) => (
+      {tools.filter((t) => !compact || COMPACT.has(t.key)).map((t) => (
         <button key={t.key} type="button" className={s[t.key] ? 'on' : ''} aria-pressed={s[t.key]} title={t.title} aria-label={t.title} onMouseDown={(e) => e.preventDefault()} onClick={t.run}>
           {t.label}
         </button>
       ))}
       <button type="button" className={'md-link-btn' + (s.link ? ' on' : '')} title="링크 넣기 (Ctrl+K)" aria-label="링크 넣기" onMouseDown={(e) => e.preventDefault()} onClick={onLink}>
-        🔗 링크
+        {compact ? '🔗' : '🔗 링크'}
       </button>
     </div>
   )
@@ -76,45 +116,50 @@ function LinkBar({ editor, onEdit }: { editor: Editor; onEdit: () => void }) {
 }
 
 /** 쓰는 즉시 서식이 보이는 설명 입력칸. 저장은 마크다운 글자로 한다 */
-export function MarkdownEditor({ value, onChange, placeholder, maxLength = 5000 }: {
+export function MarkdownEditor({ value, onChange, placeholder, maxLength = 5000, compact, autoFocus, onSubmit, onCancel }: {
   value: string
   onChange: (v: string) => void
   placeholder?: string
   maxLength?: number
+  /** 좁은 곳(팀 공유사항)용: 서식 버튼을 줄이고 칸을 낮게 */
+  compact?: boolean
+  autoFocus?: boolean
+  /** Ctrl+Enter */
+  onSubmit?: () => void
+  /** Esc */
+  onCancel?: () => void
 }) {
   const [link, setLink] = useState<LinkDraft | null>(null)
   const [linkError, setLinkError] = useState('')
   const [length, setLength] = useState(value.length)
   const openLinkRef = useRef<() => void>(() => {})
+  const keysRef = useRef({ onSubmit, onCancel })
+  useEffect(() => {
+    keysRef.current = { onSubmit, onCancel }
+  })
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-        underline: false,
-        link: {
-          openOnClick: false,
-          autolink: true,
-          linkOnPaste: true, // 글자를 고른 채 주소를 붙여넣으면 그 글자에 링크
-          defaultProtocol: 'https',
-          isAllowedUri: (url, ctx) => SAFE_URL.test(url) && ctx.defaultValidate(url),
-          shouldAutoLink: (url) => SAFE_URL.test(url) || /^www\./i.test(url),
-          HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' },
-        },
-      }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Placeholder.configure({ placeholder: placeholder ?? '' }),
-      Markdown,
-    ],
+    extensions: makeExtensions(placeholder),
     content: value,
     contentType: 'markdown',
+    autofocus: autoFocus ? 'end' : false,
     editorProps: {
-      attributes: { class: 'md md-input', 'aria-label': '설명' },
+      attributes: { class: 'md md-input' + (compact ? ' compact' : ''), 'aria-label': compact ? '메모' : '설명' },
       handleKeyDown: (_view, e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        const mod = e.ctrlKey || e.metaKey
+        if (mod && e.key.toLowerCase() === 'k') {
           e.preventDefault()
           openLinkRef.current()
+          return true
+        }
+        if (mod && e.key === 'Enter' && keysRef.current.onSubmit) {
+          e.preventDefault()
+          keysRef.current.onSubmit()
+          return true
+        }
+        if (e.key === 'Escape' && keysRef.current.onCancel) {
+          e.stopPropagation()
+          keysRef.current.onCancel()
           return true
         }
         return false
@@ -155,9 +200,9 @@ export function MarkdownEditor({ value, onChange, placeholder, maxLength = 5000 
   if (!editor) return null
   return (
     <div className="md-editor">
-      <Toolbar editor={editor} onLink={openLink} />
+      <Toolbar editor={editor} onLink={openLink} compact={compact} />
       {link && (
-        <div className="md-link" role="group" aria-label="링크 넣기">
+        <div className={'md-link' + (compact ? ' compact' : '')} role="group" aria-label="링크 넣기">
           <input placeholder="표시할 글자 (비우면 주소 그대로)" value={link.text} maxLength={200} onChange={(e) => setLink({ ...link, text: e.target.value })} aria-label="표시할 글자" />
           <input
             placeholder="https://"

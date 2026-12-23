@@ -277,6 +277,14 @@ button { touch-action: manipulation; }
 .md-tools button.on { background: var(--primary-soft); color: var(--primary-strong); }
 .md-tools .md-link-btn { font-weight: 700; color: var(--primary); }
 .md-box { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: text; }
+.md-loading.small { min-height: 64px; }
+.md-input.compact { min-height: 64px; max-height: 240px; padding: 8px 10px; font-size: 13px; }
+.md-view { font-size: 13px; line-height: 1.55; }
+.md-view p, .md-view ul, .md-view ol, .md-view blockquote, .md-view pre { margin-bottom: 6px; }
+.md-view h1, .md-view h2, .md-view h3 { font-size: 14px; margin: 8px 0 4px; }
+.md-view ul[data-type='taskList'] li > label { margin-top: 2px; }
+.note-plain { margin: 0; white-space: pre-wrap; }
+.md-link.compact { grid-template-columns: 1fr; padding: 8px; }
 .md-loading { min-height: 200px; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13px; }
 .md-box:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px #e0e7ff; }
 .md-input { min-height: 160px; max-height: 420px; overflow-y: auto; padding: 10px 14px; outline: 0; }

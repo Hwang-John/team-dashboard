@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { Member, Note } from '../types'
 import { NOTE_TTL_DAYS } from '../types'
 import { Avatar } from './ui'
 import { IconChevronDown, IconChevronUp, IconEdit, IconPin, IconTrash } from './icons'
+
+// 서식 편집기·보기는 따로 불러옴 (불러오는 동안은 글자 그대로 표시)
+const MarkdownEditor = lazy(() => import('./Markdown').then((m) => ({ default: m.MarkdownEditor })))
+const MarkdownView = lazy(() => import('./Markdown').then((m) => ({ default: m.MarkdownView })))
+const NOTE_MAX = 2000
 
 const DAY = 86400_000
 const COLLAPSE_KEY = 'td-notes-collapsed'
@@ -13,21 +18,6 @@ const fmt = (iso: string) => {
   return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 const expiresAt = (n: Note) => new Date(n.clock_at).getTime() + NOTE_TTL_DAYS * DAY
-
-/** 글 속 http(s) 주소만 링크로 (그 외는 그대로 글자) */
-function Linkify({ text }: { text: string }) {
-  const parts: ReactNode[] = []
-  const re = /https?:\/\/[^\s<>"']+/g
-  let last = 0
-  for (const m of text.matchAll(re)) {
-    const i = m.index ?? 0
-    if (i > last) parts.push(text.slice(last, i))
-    parts.push(<a key={i} href={m[0]} target="_blank" rel="noopener noreferrer">{m[0]}</a>)
-    last = i + m[0].length
-  }
-  if (last < text.length) parts.push(text.slice(last))
-  return <>{parts}</>
-}
 
 function leftLabel(n: Note, now: number) {
   const at = expiresAt(n)
@@ -70,26 +60,21 @@ function NoteItem({ ws, note, me, member, now }: { ws: Workspace; note: Note; me
       </div>
       {editing ? (
         <div className="note-edit">
-          <textarea
-            value={text}
-            maxLength={2000}
-            rows={4}
-            autoFocus
-            aria-label="메모 수정"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save()
-              if (e.key === 'Escape') setEditing(false)
-            }}
-          />
+          <Suspense fallback={<div className="md-box md-loading small">불러오는 중…</div>}>
+            <MarkdownEditor value={text} onChange={setText} maxLength={NOTE_MAX} compact autoFocus onSubmit={save} onCancel={() => { setText(note.content); setEditing(false) }} />
+          </Suspense>
           <div className="note-edit-actions">
             <span className="hint">저장하면 자동 삭제가 {NOTE_TTL_DAYS}일 뒤로 다시 늘어나요</span>
             <button className="btn" onClick={() => { setText(note.content); setEditing(false) }}>취소</button>
-            <button className="btn primary" onClick={save} disabled={!text.trim() || busy}>저장</button>
+            <button className="btn primary" onClick={save} disabled={!text.trim() || text.length > NOTE_MAX || busy}>저장</button>
           </div>
         </div>
       ) : (
-        <p className="note-body"><Linkify text={note.content} /></p>
+        <div className="note-body">
+          <Suspense fallback={<p className="note-plain">{note.content}</p>}>
+            <MarkdownView text={note.content} />
+          </Suspense>
+        </div>
       )}
       {!editing && (
         <div className="note-foot">
@@ -123,6 +108,7 @@ export function NotesPanel({ ws, me, placement }: { ws: Workspace; me: Member; p
     setCollapsed(!collapsed)
   }
   const [draft, setDraft] = useState('')
+  const [composerKey, setComposerKey] = useState(0)
   const [posting, setPosting] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -150,7 +136,10 @@ export function NotesPanel({ ws, me, placement }: { ws: Workspace; me: Member; p
     const v = draft.trim()
     if (!v || posting) return
     setPosting(true)
-    if (await ws.addNote(v)) setDraft('')
+    if (await ws.addNote(v)) {
+      setDraft('')
+      setComposerKey((k) => k + 1) // 입력칸 비우기
+    }
     setPosting(false)
   }
 
@@ -169,20 +158,12 @@ export function NotesPanel({ ws, me, placement }: { ws: Workspace; me: Member; p
       {!collapsed && (
         <>
           <div className="notes-compose">
-            <textarea
-              value={draft}
-              maxLength={2000}
-              rows={placement === 'sidebar' ? 2 : 3}
-              placeholder="팀에 공유할 내용 (Ctrl+Enter 등록)"
-              aria-label="새 메모"
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) post()
-              }}
-            />
+            <Suspense fallback={<div className="md-box md-loading small">불러오는 중…</div>}>
+              <MarkdownEditor key={composerKey} value="" onChange={setDraft} maxLength={NOTE_MAX} compact placeholder="팀에 공유할 내용 (Ctrl+Enter 등록)" onSubmit={post} />
+            </Suspense>
             <div className="notes-compose-foot">
               <span className="hint">고정 안 하면 {NOTE_TTL_DAYS}일 뒤 삭제</span>
-              <button className="btn primary" onClick={post} disabled={!draft.trim() || posting}>{posting ? '등록 중…' : '등록'}</button>
+              <button className="btn primary" onClick={post} disabled={!draft.trim() || draft.length > NOTE_MAX || posting}>{posting ? '등록 중…' : '등록'}</button>
             </div>
           </div>
           {notes.length === 0 ? (
