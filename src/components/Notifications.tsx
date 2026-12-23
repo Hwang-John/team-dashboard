@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { AppNotification, Task } from '../types'
 import { TaskModal } from './TaskModal'
 import { IconBell, IconClose } from './icons'
+
+const TOAST_MS = 6000
+type Toast = { n: AppNotification; leaving: boolean }
 
 const canNotify = () => typeof window !== 'undefined' && 'Notification' in window
 
@@ -23,6 +26,28 @@ export function NotificationBell({ ws }: { ws: Workspace }) {
   const [permission, setPermission] = useState(() => (canNotify() ? Notification.permission : 'denied'))
   const ref = useRef<HTMLDivElement>(null)
   const seen = useRef<Set<string> | null>(null)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const timers = useRef(new Map<string, number>())
+
+  /** 카드 닫기: 잠깐 사라지는 효과 뒤 목록에서 뺌 */
+  const dismiss = useCallback((id: string) => {
+    window.clearTimeout(timers.current.get(id))
+    timers.current.delete(id)
+    setToasts((ts) => ts.map((t) => (t.n.id === id ? { ...t, leaving: true } : t)))
+    window.setTimeout(() => setToasts((ts) => ts.filter((t) => t.n.id !== id)), 250)
+  }, [])
+  const startTimer = useCallback((id: string) => {
+    window.clearTimeout(timers.current.get(id))
+    timers.current.set(id, window.setTimeout(() => dismiss(id), TOAST_MS))
+  }, [dismiss])
+  const pauseTimer = (id: string) => {
+    window.clearTimeout(timers.current.get(id))
+    timers.current.delete(id)
+  }
+  useEffect(() => {
+    const map = timers.current
+    return () => map.forEach((t) => window.clearTimeout(t))
+  }, [])
   const list = ws.notifications
   const unread = list.filter((n) => !n.read_at)
 
@@ -38,7 +63,12 @@ export function NotificationBell({ ws }: { ws: Workspace }) {
     const ids = new Set(list.map((n) => n.id))
     if (seen.current) {
       const fresh = list.filter((n) => !n.read_at && !seen.current!.has(n.id))
-      if (fresh.length && canNotify() && Notification.permission === 'granted') {
+      if (fresh.length) {
+        // 창 오른쪽 아래 카드 (최대 3개, 새 것이 아래)
+        setToasts((ts) => [...ts.filter((t) => !fresh.some((f) => f.id === t.n.id)), ...fresh.slice(0, 3).reverse().map((n) => ({ n, leaving: false }))].slice(-3))
+        fresh.slice(0, 3).forEach((n) => startTimer(n.id))
+      }
+      if (fresh.length && canNotify() && Notification.permission === 'granted' && document.hidden) {
         for (const n of fresh.slice(0, 3)) {
           const pop = new Notification('새 업무가 배정됐어요', { body: `${n.actor_name}님 · ${n.title}`, tag: n.id })
           pop.onclick = () => window.focus()
@@ -46,11 +76,16 @@ export function NotificationBell({ ws }: { ws: Workspace }) {
       }
     }
     seen.current = ids
-  }, [list])
+  }, [list, startTimer])
 
   const askPermission = async () => {
     if (!canNotify()) return
     setPermission(await Notification.requestPermission())
+  }
+
+  const openToast = (n: AppNotification) => {
+    dismiss(n.id)
+    openItem(n)
   }
 
   const openItem = (n: AppNotification) => {
@@ -100,6 +135,22 @@ export function NotificationBell({ ws }: { ws: Workspace }) {
               })}
             </ul>
           )}
+        </div>
+      )}
+      {toasts.length > 0 && (
+        <div className="toast-stack" aria-live="polite">
+          {toasts.map(({ n, leaving }) => (
+            <div key={n.id} className={'notify-toast' + (leaving ? ' leaving' : '')} onMouseEnter={() => pauseTimer(n.id)} onMouseLeave={() => startTimer(n.id)}>
+              <button className="notify-toast-body" onClick={() => openToast(n)}>
+                <span className="notify-toast-icon"><IconBell size={18} /></span>
+                <span className="notify-toast-text">
+                  <span><b>{n.actor_name}</b>님이 업무를 배정했어요</span>
+                  <span className="notify-toast-title">{n.title}</span>
+                </span>
+              </button>
+              <button className="icon-btn" onClick={() => dismiss(n.id)} aria-label="알림 닫기"><IconClose size={14} /></button>
+            </div>
+          ))}
         </div>
       )}
       {task && <TaskModal ws={ws} task={task} onClose={() => setTask(null)} />}
