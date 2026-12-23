@@ -147,8 +147,6 @@ button { touch-action: manipulation; }
 .empty-drop { border: 2px dashed #cbd0d8; border-radius: 10px; padding: 16px; text-align: center; color: var(--muted); font-size: 12px; }
 .add-task { margin: 4px 10px 10px; border: 0; background: transparent; text-align: left; padding: 8px; border-radius: 8px; color: var(--muted); cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px; }
 .add-task:hover { background: rgba(17, 24, 39, 0.06); color: var(--text); }
-.quick-add { padding: 4px 10px 10px; }
-.quick-add input { width: 100%; border: 2px solid var(--primary); border-radius: 10px; padding: 9px 10px; outline: 0; }
 .add-column { width: 272px; flex-shrink: 0; border: 2px dashed #cbd0d8; background: transparent; border-radius: 14px; padding: 14px; color: var(--muted); cursor: pointer; font-weight: 700; }
 .add-column:hover { background: rgba(17, 24, 39, 0.03); color: var(--text); }
 
@@ -169,6 +167,38 @@ button { touch-action: manipulation; }
 .due.overdue { background: var(--danger-soft); color: var(--danger-ink); font-weight: 700; }
 .due.today { background: #ffedd5; color: #c2410c; }
 .due.soon { background: #fef3c7; color: #92400e; }
+
+/* 팀 공유사항 게시판 (보드 왼쪽) */
+.notes-panel { width: 280px; flex-shrink: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.notes-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 14px; color: var(--text-2); }
+.notes-head h3 { font-size: 14px; font-weight: 800; color: var(--text); }
+.notes-panel.collapsed .notes-head { padding-bottom: 12px; }
+.notes-compose { padding: 0 12px 12px; border-bottom: 1px solid var(--border-soft); display: flex; flex-direction: column; gap: 8px; }
+.notes-compose textarea, .note-edit textarea { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; resize: vertical; line-height: 1.5; background: var(--surface); color: var(--text); min-height: 64px; }
+.notes-compose textarea:focus, .note-edit textarea:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px #e0e7ff; }
+.notes-compose-foot, .note-edit-actions { display: flex; align-items: center; gap: 8px; }
+.notes-compose-foot .hint, .note-edit-actions .hint { flex: 1; font-size: 11px; }
+.notes-compose-foot .btn, .note-edit-actions .btn { min-height: 32px; padding: 0 12px; }
+.notes-list { list-style: none; margin: 0; padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1; min-height: 0; }
+.notes-empty { padding: 20px 14px; font-size: 13px; text-align: center; }
+.note { border: 1px solid var(--border-soft); border-radius: 12px; padding: 10px 10px 6px 12px; background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+.note.pinned { background: #fffbeb; border-color: #fde68a; }
+.note-head { display: flex; align-items: center; gap: 8px; }
+.note-who { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.note-who b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-who > span { font-size: 11px; color: var(--muted); }
+.note-body { margin: 0; font-size: 13px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--text-2); }
+.note-body a { color: var(--primary); word-break: break-all; }
+.note-foot { display: flex; align-items: center; gap: 2px; }
+.note-left { flex: 1; font-size: 11px; color: var(--muted); }
+.note-foot .icon-btn { min-width: 30px; min-height: 30px; }
+.note-foot .icon-btn.on { color: #b45309; background: #fef3c7; }
+.icon-btn.danger-hover:hover { color: var(--danger-ink); background: var(--danger-soft); }
+.note-edit { display: flex; flex-direction: column; gap: 8px; }
+.notes-rail { width: 44px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; cursor: pointer; color: var(--text-2); }
+.notes-rail:hover { background: var(--surface-3); }
+.notes-rail-label { writing-mode: vertical-rl; font-weight: 700; font-size: 13px; letter-spacing: 2px; }
+.notes-rail-count { font-size: 11px; font-weight: 800; background: var(--primary); color: #fff; border-radius: 99px; padding: 1px 6px; }
 
 .board-side { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -205,8 +235,6 @@ button { touch-action: manipulation; }
 .board-mobile { display: flex; flex-direction: column; }
 .column.mobile { width: auto; background: transparent; border-radius: 0; max-height: none; }
 .column.mobile .add-task { margin: 8px 0 0; justify-content: center; border: 1px dashed #cbd0d8; min-height: 44px; }
-.column.mobile .quick-add { padding: 8px 0 0; }
-.column.mobile .quick-add input { font-size: 16px; min-height: 44px; }
 .col-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
 .col-tabs::-webkit-scrollbar, .chips.scroll::-webkit-scrollbar { display: none; }
 .col-tab { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; cursor: pointer; color: var(--text-2); }
@@ -372,6 +400,9 @@ ol.steps a { color: var(--primary); }
   .board { min-height: 420px; }
   .column { max-height: 70vh; }
   .board-side { width: auto; flex-direction: row; flex-wrap: wrap; overflow: visible; }
+  .notes-panel { width: auto; max-height: 460px; }
+  .notes-rail { width: auto; flex-direction: row; justify-content: flex-start; padding: 10px 14px; }
+  .notes-rail-label { writing-mode: horizontal-tb; letter-spacing: 0; }
   .board-side > * { flex: 1 1 280px; }
   .calendar-page { flex-direction: column; }
   .cal-side { width: 100%; position: static; flex-direction: row; flex-wrap: wrap; }

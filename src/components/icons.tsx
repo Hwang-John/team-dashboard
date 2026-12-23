@@ -24,4 +24,7 @@ export const IconSettings = (p: P) => <I {...p}><path d="M4 6h10M18 6h2M4 12h4M1
 export const IconText = (p: P) => <I {...p}><path d="M4 6h16M4 12h16M4 18h10" /></I>
 export const IconHand = (p: P) => <I {...p}><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3.5 14a1.5 1.5 0 0 1 2.4-1.8L9 15" /></I>
 export const IconLogout = (p: P) => <I {...p}><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" /></I>
+export const IconPin = (p: P) => <I {...p}><path d="M9 4h6M10 4v5.5L7 13v2h10v-2l-3-3.5V4M12 15v5" /></I>
+export const IconEdit = (p: P) => <I {...p}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4zM13.5 6.5l4 4" /></I>
+export const IconTrash = (p: P) => <I {...p}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></I>
 export const IconSync = (p: P) => <I {...p}><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4" /></I>

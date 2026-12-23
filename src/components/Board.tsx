@@ -24,6 +24,7 @@ import type { BoardColumn, Member, Task } from '../types'
 import { PRIORITY_LABEL } from '../types'
 import { Avatar, ColorPicker, Field, Modal } from './ui'
 import { TaskModal } from './TaskModal'
+import { NotesPanel } from './Notes'
 import { IconClock, IconHand, IconPlus, IconSearch, IconText, IconClose } from './icons'
 import { PageHeader, useShell } from './shell'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -90,7 +91,7 @@ function ColumnView({
   isLast: boolean
   mobile?: boolean
   onOpenTask: (t: Task) => void
-  onAddTask: (columnId: string, title: string) => void
+  onAddTask: (columnId: string) => void
   onEditColumn: (c: BoardColumn) => void
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -98,13 +99,6 @@ function ColumnView({
     data: { type: 'column' },
     disabled: !isAdmin || mobile, // 섹션 순서 변경은 데스크톱에서만
   })
-  const [adding, setAdding] = useState(false)
-  const [title, setTitle] = useState('')
-  const submit = () => {
-    const v = title.trim()
-    if (v) onAddTask(column.id, v)
-    setTitle('')
-  }
   return (
     <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={'column' + (isDragging ? ' ghost' : '') + (mobile ? ' mobile' : '')}>
       {!mobile && (
@@ -127,27 +121,7 @@ function ColumnView({
           {taskIds.length === 0 && <div className="empty-drop">{mobile ? '이 섹션에 업무가 없어요' : '여기로 끌어다 놓기'}</div>}
         </div>
       </SortableContext>
-      {adding ? (
-        <div className="quick-add">
-          <input
-            autoFocus
-            value={title}
-            maxLength={200}
-            placeholder="업무 제목 입력 후 Enter"
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
-              if (e.key === 'Escape') setAdding(false)
-            }}
-            onBlur={() => {
-              submit()
-              setAdding(false)
-            }}
-          />
-        </div>
-      ) : (
-        <button className="add-task" onClick={() => setAdding(true)}><IconPlus size={14} /> 업무 추가</button>
-      )}
+      <button className="add-task" onClick={() => onAddTask(column.id)}><IconPlus size={14} /> 업무 추가</button>
     </section>
   )
 }
@@ -424,15 +398,10 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
     if (task.column_id !== col || task.position !== position) ws.moveTask(task.id, col, position)
   }
 
-  const addTask = (columnId: string, title: string) => {
-    const items = baseContainers[columnId] ?? []
-    const lastPos = items.length ? taskMap.get(items[items.length - 1])?.position : undefined
-    ws.saveTask({
-      column_id: columnId,
-      title,
-      position: between(lastPos, undefined),
-      assignee_id: assignee !== 'all' && assignee !== 'none' ? assignee : null,
-    })
+  /** 섹션의 '업무 추가': 그 섹션이 선택된 상세 입력 팝업을 바로 연다 */
+  const addTask = (columnId: string) => {
+    setNewTaskColumn(columnId)
+    setOpenTask('new')
   }
 
   const activeTask = activeId && !activeId.startsWith(COL) ? taskMap.get(activeId) : undefined
@@ -503,6 +472,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       )}
 
       <div className="board-split">
+        <NotesPanel ws={ws} me={me} mobile={isMobile} />
         <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); setDragContainers(null) }}>
           <div className={isMobile ? 'board-mobile' : 'board'}>
             <SortableContext items={isMobile ? [] : columnIds} strategy={horizontalListSortingStrategy}>
@@ -542,7 +512,13 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       <button className="fab" onClick={newTask} disabled={!ws.columns.length} aria-label="새 업무"><IconPlus size={24} /></button>
 
       {openTask && (
-        <TaskModal ws={ws} task={openTask === 'new' ? null : openTask} defaultColumn={newTaskColumn} onClose={() => setOpenTask(null)} />
+        <TaskModal
+          ws={ws}
+          task={openTask === 'new' ? null : openTask}
+          defaultColumn={newTaskColumn}
+          defaultAssignee={assignee !== 'all' && assignee !== 'none' ? assignee : undefined}
+          onClose={() => setOpenTask(null)}
+        />
       )}
       {editColumn && <ColumnModal ws={ws} column={editColumn} onClose={() => setEditColumn(null)} />}
     </div>

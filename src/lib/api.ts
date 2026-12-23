@@ -1,15 +1,16 @@
 // 데이터 접근 계층. 실제 서비스는 Supabase, 로컬 개발(환경변수 없음)에서는 브라우저 저장소 데모.
 import { DEMO_MODE, supabase } from './supabase'
-import type { AppContext, BoardColumn, CalEvent, Member, Task } from '../types'
+import type { AppContext, BoardColumn, CalEvent, Member, Note, Task } from '../types'
 
 export interface Snapshot {
   members: Member[]
   columns: BoardColumn[]
   tasks: Task[]
   events: CalEvent[]
+  notes: Note[]
 }
 
-type Table = 'members' | 'board_columns' | 'tasks' | 'events'
+type Table = 'members' | 'board_columns' | 'tasks' | 'events' | 'notes'
 type Row = { id: string } & Record<string, unknown>
 
 export interface Api {
@@ -91,17 +92,18 @@ const supabaseApi: Api = {
   async loadAll(teamId) {
     const sb = supabase!
     const since = new Date(Date.now() - 120 * 86400_000).toISOString()
-    const [m, c, tasks, events] = await Promise.all([
+    const [m, c, tasks, events, notes] = await Promise.all([
       sb.from('members').select('*').eq('team_id', teamId).order('created_at'),
       sb.from('board_columns').select('*').eq('team_id', teamId).order('position'),
       allRows<Task>((from, to) => sb.from('tasks').select('*').eq('team_id', teamId).order('position').order('id').range(from, to)),
       allRows<CalEvent>((from, to) =>
         sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').eq('team_id', teamId).gte('end_at', since).order('start_at').order('id').range(from, to),
       ),
+      allRows<Note>((from, to) => sb.from('notes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).order('id').range(from, to)),
     ])
     const err = m.error || c.error
     if (err) throw new Error(friendly(err.message))
-    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events }
+    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events, notes }
   },
   async insert(teamId, table, row) {
     const { error } = await supabase!.from(table).insert({ ...(row as object), team_id: teamId })
@@ -122,7 +124,7 @@ const supabaseApi: Api = {
       timer = window.setTimeout(onChange, 250)
     }
     const ch = supabase!.channel('workspace-' + teamId)
-    for (const table of ['members', 'board_columns', 'tasks', 'events']) {
+    for (const table of ['members', 'board_columns', 'tasks', 'events', 'notes']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, debounced)
     }
     ch.subscribe()
@@ -186,18 +188,23 @@ function seed(): Snapshot {
     { id: 'e2', member_id: 'm1', title: '주간 운영 회의', description: '', start_at: at(1, 10), end_at: at(1, 11), all_day: false, category: 'meeting', source: 'google' },
     { id: 'e3', member_id: 'm3', title: '외부 미팅', description: '', start_at: at(0, 14), end_at: at(0, 16), all_day: false, category: 'work', source: 'manual' },
   ]
-  return { members, columns, tasks, events }
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString()
+  const notes: Note[] = [
+    { id: 'n1', author_id: 'm1', author_name: '관리자(나)', content: '이번 주 금요일 17시 전체 회의 있어요. 각자 진행 업무 한 줄씩 정리해 와 주세요.', pinned: true, pinned_at: ago(20), created_at: ago(26), edited_at: null, clock_at: ago(26) },
+    { id: 'n2', author_id: 'm2', author_name: '김팀원', content: '수료생 설문 링크 공유드려요. 오늘까지 검토 부탁드립니다!', pinned: false, pinned_at: null, created_at: ago(3), edited_at: null, clock_at: ago(3) },
+  ]
+  return { members, columns, tasks, events, notes }
 }
 
 function readDemo(): Snapshot {
   try {
     const raw = localStorage.getItem(demoKey())
-    if (raw) return JSON.parse(raw)
+    if (raw) return { notes: [], ...JSON.parse(raw) }
   } catch {
     /* ignore */
   }
   const s = seed()
-  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [] }) // 새 팀은 빈 보드
+  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [], notes: [] }) // 새 팀은 빈 보드
   localStorage.setItem(demoKey(), JSON.stringify(s))
   return s
 }
@@ -207,7 +214,25 @@ function writeDemo(s: Snapshot) {
   listeners.forEach((l) => l())
 }
 
-const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events' }
+const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events', notes: 'notes' }
+
+/** 서버 트리거(notes_before_insert/update)와 같은 규칙 */
+function demoNote(s: Snapshot, row: Note, prev?: Note) {
+  const now = new Date().toISOString()
+  const me = s.members.find((m) => m.email === 'demo@example.com')
+  if (!prev) {
+    Object.assign(row, { author_id: me?.id ?? null, author_name: me?.name ?? '', content: row.content.trim(), pinned: !!row.pinned, pinned_at: row.pinned ? now : null, created_at: now, edited_at: null, clock_at: now })
+    return
+  }
+  const content = row.content.trim()
+  Object.assign(row, { author_id: prev.author_id, author_name: prev.author_name, created_at: prev.created_at, edited_at: prev.edited_at, clock_at: prev.clock_at, pinned_at: prev.pinned_at, content })
+  if (content !== prev.content) {
+    if (!me || prev.author_id !== me.id) throw new Error('메모 내용은 작성자만 수정할 수 있습니다.')
+    Object.assign(row, { edited_at: now, clock_at: now })
+  }
+  if (row.pinned && !prev.pinned) row.pinned_at = now
+  else if (!row.pinned && prev.pinned) Object.assign(row, { pinned_at: null, clock_at: now })
+}
 
 /** 서버 트리거(set_task_completed_at)와 같은 규칙: 완료 섹션에 들어간 시각 기록 */
 function demoCompletedAt(s: Snapshot, t: Task, prev?: Task) {
@@ -248,6 +273,7 @@ const demoApi: Api = {
     if (table === 'members' && list.some((m) => m.email && m.email === (row as Row).email)) throw new Error('이미 등록된 이메일입니다.')
     const r = { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...(row as object) } as Row
     if (table === 'tasks') demoCompletedAt(s, r as unknown as Task)
+    if (table === 'notes') demoNote(s, r as unknown as Note)
     list.push(r)
     writeDemo(s)
   },
@@ -259,6 +285,7 @@ const demoApi: Api = {
       const prev = list[i]
       list[i] = { ...prev, ...(patch as object) }
       if (table === 'tasks') demoCompletedAt(s, list[i] as unknown as Task, prev as unknown as Task)
+      if (table === 'notes') demoNote(s, list[i] as unknown as Note, prev as unknown as Note)
     }
     writeDemo(s)
   },

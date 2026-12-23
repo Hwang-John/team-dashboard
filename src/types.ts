@@ -65,6 +65,24 @@ export interface CalEvent {
   source: 'manual' | 'google'
 }
 
+/** 팀 공유사항 메모. 작성자·시각은 서버가 기록 */
+export interface Note {
+  id: string
+  author_id: string | null
+  author_name: string
+  content: string
+  pinned: boolean
+  pinned_at: string | null
+  created_at: string
+  /** 내용을 마지막으로 수정한 시각 */
+  edited_at: string | null
+  /** 자동 삭제 기준 시각 (작성·수정·고정 해제 때 새로 시작) */
+  clock_at: string
+}
+
+/** 고정하지 않은 메모는 기준 시각부터 이 기간이 지나면 삭제 */
+export const NOTE_TTL_DAYS = 5
+
 export const PRIORITY_LABEL: Record<Priority, string> = {
   urgent: '긴급',
   high: '높음',

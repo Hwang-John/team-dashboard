@@ -4,11 +4,11 @@ import type { Priority, Task } from '../types'
 import { PRIORITY_LABEL } from '../types'
 import { Field, Modal } from './ui'
 
-export function TaskModal({ ws, task, defaultColumn, onClose }: { ws: Workspace; task: Task | null; defaultColumn?: string; onClose: () => void }) {
+export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }: { ws: Workspace; task: Task | null; defaultColumn?: string; defaultAssignee?: string; onClose: () => void }) {
   const [title, setTitle] = useState(task?.title ?? '')
   const [description, setDescription] = useState(task?.description ?? '')
   const [columnId, setColumnId] = useState(task?.column_id ?? defaultColumn ?? ws.columns[0]?.id ?? '')
-  const [assigneeId, setAssigneeId] = useState(task?.assignee_id ?? '')
+  const [assigneeId, setAssigneeId] = useState(task ? task.assignee_id ?? '' : defaultAssignee ?? '')
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'normal')
   const [due, setDue] = useState(task?.due_date ?? '')
   const [saving, setSaving] = useState(false)

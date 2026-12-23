@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Snapshot } from '../lib/api'
-import type { BoardColumn, CalEvent, Member, Task } from '../types'
+import type { BoardColumn, CalEvent, Member, Note, Task } from '../types'
 
-const EMPTY: Snapshot = { members: [], columns: [], tasks: [], events: [] }
+const EMPTY: Snapshot = { members: [], columns: [], tasks: [], events: [], notes: [] }
 
 /** 한 팀의 데이터. 팀을 바꿀 때는 컴포넌트를 새로 만들어(key) 이전 팀 데이터가 섞이지 않게 한다 */
 export function useWorkspace(teamId: string) {
@@ -83,6 +83,10 @@ export function useWorkspace(teamId: string) {
     deleteMember: (id: string) => run(() => api.remove('members', id)),
     saveEvent: (e: Partial<CalEvent>, id?: string) => run(() => (id ? api.update<CalEvent>('events', id, e) : api.insert<CalEvent>(teamId, 'events', e))),
     deleteEvent: (id: string) => run(() => api.remove('events', id)),
+    addNote: (content: string) => run(() => api.insert<Note>(teamId, 'notes', { content })),
+    editNote: (id: string, content: string) => run(() => api.update<Note>('notes', id, { content })),
+    pinNote: (id: string, pinned: boolean) => run(() => api.update<Note>('notes', id, { pinned })),
+    deleteNote: (id: string) => run(() => api.remove('notes', id)),
   }
 }
 
