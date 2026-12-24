@@ -2,7 +2,7 @@ import { Suspense, lazy, useState } from 'react'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { Priority, Task } from '../types'
 import { PRIORITY_LABEL } from '../types'
-import { Field, Modal } from './ui'
+import { Field, Modal, useGuardedClose } from './ui'
 // 편집기는 업무 팝업을 열 때만 불러와 첫 화면을 가볍게 유지
 const MarkdownEditor = lazy(() => import('./Markdown').then((m) => ({ default: m.MarkdownEditor })))
 
@@ -14,6 +14,8 @@ export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }:
   const [priority, setPriority] = useState<Priority>(task?.priority ?? 'normal')
   const [due, setDue] = useState(task?.due_date ?? '')
   const [saving, setSaving] = useState(false)
+
+  const close = useGuardedClose([title, description.trim(), columnId, assigneeId, priority, due], onClose)
 
   const save = async () => {
     if (!title.trim() || !columnId) return
@@ -44,12 +46,12 @@ export function TaskModal({ ws, task, defaultColumn, defaultAssignee, onClose }:
   return (
     <Modal
       title={task ? '업무 상세' : '새 업무'}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
           {task && <button className="btn danger-text" onClick={remove}>삭제</button>}
           <span className="spacer" />
-          <button className="btn" onClick={onClose}>취소</button>
+          <button className="btn" onClick={close}>취소</button>
           <button className="btn primary" onClick={save} disabled={!title.trim() || saving || description.length > 5000}>{saving ? '저장 중…' : '저장'}</button>
         </>
       }

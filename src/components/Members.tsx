@@ -61,7 +61,9 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
   const [editing, setEditing] = useState<Member | 'new' | null>(null)
 
   const doneIds = useMemo(() => new Set(ws.columns.filter((c) => /완료|done/i.test(c.name)).map((c) => c.id)), [ws.columns])
-  const today = new Date().toISOString().slice(0, 10)
+  // 내 컴퓨터 기준 날짜 (toISOString은 세계 표준시라 한국 0~9시에 어제 날짜가 됨)
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
   const stats = useMemo(() => {
     const byMember = new Map<string | null, { open: number; overdue: number; perColumn: Record<string, number> }>()

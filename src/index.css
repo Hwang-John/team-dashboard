@@ -875,3 +875,17 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* 숫자를 눌러 업무 보기 */
+button.kpi { text-align: left; cursor: pointer; font: inherit; color: inherit; align-items: flex-start; border-width: 1px; border-style: solid; }
+button.kpi small, button.kpi b.names { max-width: 100%; }
+button.kpi:active:not(:disabled) { transform: scale(0.96); transition-duration: 0.08s; }
+button.kpi:disabled { cursor: default; }
+button.kpi:disabled:hover { transform: none; box-shadow: var(--shadow-sm); }
+button.kpi.on { border-color: var(--text); box-shadow: var(--ring); }
+button.focus-stat { font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: transform 0.32s var(--spring), background-color 0.18s; }
+button.focus-stat:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+button.focus-stat:active:not(:disabled) { transform: scale(0.94); transition-duration: 0.08s; }
+button.focus-stat:disabled { cursor: default; }
+.filter-note { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--accent-soft); border: 1px solid #e3f1b0; font-size: 13px; flex-shrink: 0; }
+.cal-main .ev-due { cursor: pointer; }

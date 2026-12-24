@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { Member } from '../types'
 import { PALETTE } from '../types'
 import { IconClose } from './icons'
@@ -21,6 +21,16 @@ export function Modal({ title, onClose, children, footer }: { title: string; onC
       </div>
     </div>
   )
+}
+
+/** 입력 창을 닫기 전에 고친 내용이 있으면 한 번 확인한다 */
+export function useGuardedClose(values: unknown[], onClose: () => void): () => void {
+  const [initial] = useState(() => JSON.stringify(values))
+  const dirty = JSON.stringify(values) !== initial
+  return useCallback(() => {
+    if (dirty && !confirm('저장하지 않은 내용이 있어요. 저장하지 않고 닫을까요?')) return
+    onClose()
+  }, [dirty, onClose])
 }
 
 export function Avatar({ member, size = 24 }: { member?: Member | null; size?: number }) {

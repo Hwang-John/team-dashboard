@@ -10,7 +10,8 @@ import type { Workspace } from '../hooks/useWorkspace'
 import type { CalEvent, EventCategory, Member } from '../types'
 import { CATEGORY_LABEL } from '../types'
 import { api } from '../lib/api'
-import { Avatar, Field, Modal } from './ui'
+import { Avatar, Field, Modal, useGuardedClose } from './ui'
+import { TaskModal } from './TaskModal'
 import { isDoneColumn } from '../lib/archive'
 import { useIsMobile } from '../hooks/useIsMobile'
 import { PageHeader } from './shell'
@@ -56,6 +57,7 @@ function EventModal({ ws, me, draft, onClose }: { ws: Workspace; me: Member; dra
     return [s, e]
   }
   const r = range()
+  const close = useGuardedClose([title, memberId, category, allDay, startDate, endDate, startTime, endTime, description], onClose)
   const finalTitle = title.trim() || (category === 'vacation' ? '휴가' : '')
 
   const save = async () => {
@@ -74,7 +76,7 @@ function EventModal({ ws, me, draft, onClose }: { ws: Workspace; me: Member; dra
   return (
     <Modal
       title={readOnly ? '구글 캘린더 일정' : ev ? '일정 수정' : '일정 추가'}
-      onClose={onClose}
+      onClose={readOnly ? onClose : close}
       footer={
         readOnly ? (
           <>
@@ -86,7 +88,7 @@ function EventModal({ ws, me, draft, onClose }: { ws: Workspace; me: Member; dra
           <>
             {ev && <button className="btn danger-text" onClick={remove}>삭제</button>}
             <span className="spacer" />
-            <button className="btn" onClick={onClose}>취소</button>
+            <button className="btn" onClick={close}>취소</button>
             <button className="btn primary" onClick={save} disabled={!r || !finalTitle}>저장</button>
           </>
         )
@@ -284,7 +286,7 @@ function useItems(ws: Workspace, f: Filters): Item[] {
   }, [ws.events, ws.tasks, ws.columns, ws.members, f])
 }
 
-function AgendaItem({ item, day, onOpen }: { item: Item; day: Date; onOpen: (e: CalEvent) => void }) {
+function AgendaItem({ item, day, onOpen, onOpenTask }: { item: Item; day: Date; onOpen: (e: CalEvent) => void; onOpenTask: (key: string) => void }) {
   const t = item.tagCls === 'due' ? ['마감', ''] : item.allDay ? ['종일', ''] : [sameDay(item.start, day) ? fmtTime(item.start) : '계속', sameDay(item.end, day) || item.end < addDays(day, 1) ? fmtTime(item.end) : '']
   const body = (
     <>
@@ -295,14 +297,12 @@ function AgendaItem({ item, day, onOpen }: { item: Item; day: Date; onOpen: (e: 
     </>
   )
   const cls = 'ag-item' + (item.tagCls === 'vacation' ? ' vac' : '')
-  return item.event ? (
-    <button className={cls} onClick={() => onOpen(item.event!)}>{body}</button>
-  ) : (
-    <div className={cls + ' static'}>{body}</div>
+  return (
+    <button className={cls} onClick={() => (item.event ? onOpen(item.event) : onOpenTask(item.key))}>{body}</button>
   )
 }
 
-function MobileCalendar({ ws, me, f, setF, onAdd, onOpen }: { ws: Workspace; me: Member; f: Filters; setF: (f: Filters) => void; onAdd: (d: Date) => void; onOpen: (e: CalEvent) => void }) {
+function MobileCalendar({ ws, me, f, setF, onAdd, onOpen, onOpenTask }: { ws: Workspace; me: Member; f: Filters; setF: (f: Filters) => void; onAdd: (d: Date) => void; onOpen: (e: CalEvent) => void; onOpenTask: (key: string) => void }) {
   const today = startOfDay(new Date())
   const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
   const [sel, setSel] = useState(today)
@@ -344,7 +344,7 @@ function MobileCalendar({ ws, me, f, setF, onAdd, onOpen }: { ws: Workspace; me:
           {d.getMonth() + 1}월 {d.getDate()}일 ({WEEKDAY[d.getDay()]})
           {sameDay(d, today) && <span className="tag">오늘</span>}
         </h2>
-        {list.map((i) => <AgendaItem key={i.key} item={i} day={d} onOpen={onOpen} />)}
+        {list.map((i) => <AgendaItem key={i.key} item={i} day={d} onOpen={onOpen} onOpenTask={onOpenTask} />)}
         {!list.length && <div className="ag-empty">일정이 없어요</div>}
       </section>
     )
@@ -454,19 +454,27 @@ export function CalendarView({ ws, me }: { ws: Workspace; me: Member }) {
     [items],
   )
 
+  const [taskId, setTaskId] = useState<string | null>(null)
+  const openTask = (key: string) => setTaskId(key.slice('task:'.length))
+  const openedTask = taskId ? ws.tasks.find((t) => t.id === taskId) : undefined
   const openEvent = (ev: CalEvent) => setDraft({ event: ev, date: new Date(ev.start_at) })
   const onEventClick = (arg: EventClickArg) => {
-    if (arg.event.extendedProps.kind === 'task') return
+    if (arg.event.extendedProps.kind === 'task') return openTask(arg.event.id)
     const ev = ws.events.find((e) => e.id === arg.event.id)
     if (ev) openEvent(ev)
   }
   const onDateClick = (arg: DateClickArg) => setDraft({ event: null, date: arg.date })
-  const modal = draft && <EventModal ws={ws} me={me} draft={draft} onClose={() => setDraft(null)} />
+  const modal = (
+    <>
+      {draft && <EventModal ws={ws} me={me} draft={draft} onClose={() => setDraft(null)} />}
+      {openedTask && <TaskModal ws={ws} task={openedTask} onClose={() => setTaskId(null)} />}
+    </>
+  )
 
   if (isMobile) {
     return (
       <>
-        <MobileCalendar ws={ws} me={me} f={f} setF={setF} onOpen={openEvent} onAdd={(d) => setDraft({ event: null, date: startOfDay(d) })} />
+        <MobileCalendar ws={ws} me={me} f={f} setF={setF} onOpen={openEvent} onOpenTask={openTask} onAdd={(d) => setDraft({ event: null, date: startOfDay(d) })} />
         {modal}
       </>
     )

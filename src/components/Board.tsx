@@ -34,6 +34,17 @@ const DOCK = 'dock:'
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토']
 const toDateStr = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 type Containers = Record<string, string[]>
+type DueFilter = 'overdue' | 'today' | 'week'
+const DUE_LABEL: Record<DueFilter, string> = { overdue: '마감 지난 업무', today: '오늘 마감 업무', week: '이번 주 마감 업무' }
+
+/** 완료되지 않은 업무가 해당 마감 조건에 맞는지 */
+function matchesDue(due: string | null, filter: DueFilter): boolean {
+  if (!due) return false
+  const today = toDateStr(new Date())
+  if (filter === 'overdue') return due < today
+  if (filter === 'today') return due === today
+  return due >= today && due <= toDateStr(new Date(Date.now() + 6 * 86400_000))
+}
 
 /** 앞뒤 카드 사이의 정렬값 계산 (DB에는 숫자 position으로 순서를 저장) */
 function between(prev?: number, next?: number): number {
@@ -152,7 +163,7 @@ function DropDock({ columns }: { columns: BoardColumn[] }) {
 const FOCUS_KEY = 'td-focus-collapsed'
 
 /** 보드 맨 위: 로그인한 사람에게 배정된 진행 중 업무 (마감 가까운 순) */
-function MyFocus({ ws, me, today, onOpen, onlyMine, toggleMine }: { ws: Workspace; me: Member; today: string; onOpen: (t: Task) => void; onlyMine: boolean; toggleMine: () => void }) {
+function MyFocus({ ws, me, today, onOpen, onlyMine, toggleMine, onPickDue }: { ws: Workspace; me: Member; today: string; onOpen: (t: Task) => void; onlyMine: boolean; toggleMine: () => void; onPickDue: (f: DueFilter) => void }) {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(FOCUS_KEY) === '1')
   const toggle = () => {
     localStorage.setItem(FOCUS_KEY, collapsed ? '0' : '1')
@@ -179,9 +190,9 @@ function MyFocus({ ws, me, today, onOpen, onlyMine, toggleMine }: { ws: Workspac
         </div>
         {mine.length > 0 && (
           <div className="focus-stats">
-            <span className={'focus-stat' + (overdue ? ' bad' : '')}>마감 지남 <b>{overdue}</b></span>
-            <span className={'focus-stat' + (dueToday ? ' hot' : '')}>오늘 마감 <b>{dueToday}</b></span>
-            <span className="focus-stat">이번 주 <b>{thisWeek}</b></span>
+            <button className={'focus-stat' + (overdue ? ' bad' : '')} disabled={!overdue} onClick={() => onPickDue('overdue')}>마감 지남 <b>{overdue}</b></button>
+            <button className={'focus-stat' + (dueToday ? ' hot' : '')} disabled={!dueToday} onClick={() => onPickDue('today')}>오늘 마감 <b>{dueToday}</b></button>
+            <button className="focus-stat" disabled={!thisWeek} onClick={() => onPickDue('week')}>이번 주 <b>{thisWeek}</b></button>
           </div>
         )}
         <button className={'focus-toggle' + (onlyMine ? ' on' : '')} onClick={toggleMine} aria-pressed={onlyMine}>
@@ -216,7 +227,7 @@ function MyFocus({ ws, me, today, onOpen, onlyMine, toggleMine }: { ws: Workspac
   )
 }
 
-function Kpis({ ws, openTasks, today }: { ws: Workspace; openTasks: Task[]; today: string }) {
+function Kpis({ ws, openTasks, today, active, onPickDue, onShowAll, onCalendar }: { ws: Workspace; openTasks: Task[]; today: string; active: DueFilter | null; onPickDue: (f: DueFilter) => void; onShowAll: () => void; onCalendar: () => void }) {
   const memberMap = new Map(ws.members.map((m) => [m.id, m]))
   const overdue = openTasks.filter((t) => t.due_date && t.due_date < today)
   const weekEnd = toDateStr(new Date(Date.now() + 6 * 86400_000))
@@ -233,10 +244,10 @@ function Kpis({ ws, openTasks, today }: { ws: Workspace; openTasks: Task[]; toda
   const doneCount = ws.tasks.length - openTasks.length
   return (
     <div className="kpis only-desktop">
-      <div className="kpi"><span>진행할 업무</span><b>{openTasks.length}</b><small>완료 {doneCount}개 포함 전체 {ws.tasks.length}개</small></div>
-      <div className="kpi"><span>마감 지남</span><b className={overdue.length ? 'bad' : ''}>{overdue.length}</b><small>{overdue.length ? [...overdueBy].map(([n, c]) => `${n} ${c}`).join(' · ') : '모두 기한 내예요'}</small></div>
-      <div className="kpi"><span>이번 주 마감</span><b>{thisWeek.length}</b><small>{dueToday ? `오늘 마감 ${dueToday}개` : '오늘 마감 없음'}</small></div>
-      <div className="kpi"><span>오늘 부재</span><b className="names">{awayNames.length ? awayNames.join(', ') : '없음'}</b><small>{awayNames.length ? '휴가 일정 기준' : '모두 출근해요'}</small></div>
+      <button className="kpi" onClick={onShowAll} title="전체 업무 보기"><span>진행할 업무</span><b>{openTasks.length}</b><small>완료 {doneCount}개 포함 전체 {ws.tasks.length}개</small></button>
+      <button className={'kpi' + (active === 'overdue' ? ' on' : '')} aria-pressed={active === 'overdue'} disabled={!overdue.length} onClick={() => onPickDue('overdue')}><span>마감 지남</span><b className={overdue.length ? 'bad' : ''}>{overdue.length}</b><small>{overdue.length ? [...overdueBy].map(([n, c]) => `${n} ${c}`).join(' · ') : '모두 기한 내예요'}</small></button>
+      <button className={'kpi' + (active === 'week' ? ' on' : '')} aria-pressed={active === 'week'} disabled={!thisWeek.length} onClick={() => onPickDue('week')}><span>이번 주 마감</span><b>{thisWeek.length}</b><small>{dueToday ? `오늘 마감 ${dueToday}개` : '오늘 마감 없음'}</small></button>
+      <button className="kpi" onClick={onCalendar} title="캘린더 보기"><span>오늘 부재</span><b className="names">{awayNames.length ? awayNames.join(', ') : '없음'}</b><small>{awayNames.length ? '휴가 일정 기준' : '모두 출근해요'}</small></button>
     </div>
   )
 }
@@ -321,6 +332,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   const isAdmin = me.role === 'admin'
   const [assignee, setAssignee] = useState<string>('all')
   const [query, setQuery] = useState('')
+  const [dueFilter, setDueFilter] = useState<DueFilter | null>(null)
   const [openTask, setOpenTask] = useState<Task | 'new' | null>(null)
   const [newTaskColumn, setNewTaskColumn] = useState<string | undefined>()
   const [editColumn, setEditColumn] = useState<BoardColumn | 'new' | null>(null)
@@ -345,6 +357,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
     const now = Date.now()
     const list = ws.tasks.filter((t) => {
       if (isArchived(t, doneIds, now)) return false // 완료 후 3일 지난 업무는 아카이브 탭으로
+      if (dueFilter && (doneIds.has(t.column_id) || !matchesDue(t.due_date, dueFilter))) return false
       if (assignee === 'none' && t.assignee_id) return false
       if (assignee !== 'all' && assignee !== 'none' && t.assignee_id !== assignee) return false
       if (q && !t.title.toLowerCase().includes(q) && !t.description.toLowerCase().includes(q)) return false
@@ -361,7 +374,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       }
       return x.position - y.position
     })
-  }, [ws.tasks, ws.columns, assignee, query, me.id])
+  }, [ws.tasks, ws.columns, assignee, query, me.id, dueFilter])
 
   const baseContainers = useMemo(() => {
     const c: Containers = Object.fromEntries(ws.columns.map((col) => [col.id, [] as string[]]))
@@ -485,6 +498,21 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
     setNewTaskColumn(isMobile ? currentCol?.id : ws.columns[0]?.id)
     setOpenTask('new')
   }
+  /** 숫자를 눌렀을 때: 그 조건의 업무만 남기고, 휴대폰은 결과가 있는 섹션을 연다 */
+  const pickDue = (f: DueFilter, who: string) => {
+    if (dueFilter === f && assignee === who) return setDueFilter(null)
+    setDueFilter(f)
+    setAssignee(who)
+    setQuery('')
+    const first = ws.columns.find((c) => openTasks.some((t) => t.column_id === c.id && matchesDue(t.due_date, f) && (who === 'all' || t.assignee_id === who)))
+    if (first) setMobileCol(first.id)
+    setTimeout(() => document.querySelector('.filter-note')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
+  }
+  const showAll = () => {
+    setDueFilter(null)
+    setAssignee('all')
+    setQuery('')
+  }
   const searchBox = (
     <label className="search-box">
       <IconSearch size={16} />
@@ -509,9 +537,16 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       />
       {isMobile && (searchOpen || query) && searchBox}
 
-      <MyFocus ws={ws} me={me} today={today} onOpen={setOpenTask} onlyMine={assignee === me.id} toggleMine={() => setAssignee((cur) => (cur === me.id ? 'all' : me.id))} />
+      <MyFocus ws={ws} me={me} today={today} onOpen={setOpenTask} onlyMine={assignee === me.id} toggleMine={() => { setDueFilter(null); setAssignee((cur) => (cur === me.id ? 'all' : me.id)) }} onPickDue={(f) => pickDue(f, me.id)} />
 
-      <Kpis ws={ws} openTasks={openTasks} today={today} />
+      <Kpis ws={ws} openTasks={openTasks} today={today} active={assignee === 'all' ? dueFilter : null} onPickDue={(f) => pickDue(f, 'all')} onShowAll={showAll} onCalendar={() => setTab('calendar')} />
+
+      {dueFilter && (
+        <div className="filter-note" role="status">
+          <span className="spacer"><b>{assignee === me.id ? '내 ' : ''}{DUE_LABEL[dueFilter]}</b>만 보는 중 · {visible.length}개</span>
+          <button className="btn small" onClick={showAll}><IconClose size={14} /> 전체 보기</button>
+        </div>
+      )}
 
       <div className="chips scroll">
         <button className={'chip' + (assignee === 'all' ? ' on' : '')} onClick={() => setAssignee('all')}>전체</button>
