@@ -645,7 +645,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 
 /* ── 페이지 머리 ── */
 .page { padding: 28px 32px 40px; gap: 18px; }
-.page > :not(.fab):not(.modal-backdrop):not(.drop-dock) { animation: page-in 0.45s var(--ease-out) both; }
+/* backwards: 끝난 뒤 transform이 남으면 끌고 있는 카드(position: fixed)가 커서에서 벗어난다 */
+.page > :not(.fab):not(.modal-backdrop):not(.drop-dock) { animation: page-in 0.45s var(--ease-out) backwards; }
 .page > :nth-child(2) { animation-delay: 0.04s; }
 .page > :nth-child(3) { animation-delay: 0.08s; }
 .page > :nth-child(4) { animation-delay: 0.12s; }
