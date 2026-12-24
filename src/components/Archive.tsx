@@ -77,7 +77,7 @@ export function Archive({ ws, me }: { ws: Workspace; me: Member }) {
         <button className="btn" onClick={() => download(fileBase + '.csv', toCsv(rows), 'text/csv;charset=utf-8')} disabled={!rows.length}>
           엑셀(CSV) 다운로드
         </button>
-        <button className="btn" onClick={copyMarkdown} disabled={!rows.length} title="노션·문서·포트폴리오에 붙여넣기">{copied ? '복사됨 ✓' : '마크다운 복사'}</button>
+        <button className="btn" onClick={copyMarkdown} disabled={!rows.length} title="노션·문서·포트폴리오에 붙여넣기">{copied ? '복사됨!' : '마크다운 복사'}</button>
       </div>
 
       <div className="stat-row">

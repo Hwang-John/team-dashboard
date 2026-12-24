@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Member, Team } from '../types'
 import { Avatar } from './ui'
 import { TeamSwitcher } from './Teams'
-import { IconArchive, IconBoard, IconCalendar, IconLogout, IconUsers } from './icons'
+import { BrandMark, IconArchive, IconBoard, IconCalendar, IconLogout, IconUsers } from './icons'
 
 export type Tab = 'board' | 'calendar' | 'members' | 'archive'
 export const TABS: { id: Tab; label: string; short: string; Icon: (p: { size?: number }) => ReactNode }[] = [
@@ -75,7 +75,7 @@ export function Sidebar({ tab, notes }: { tab: Tab; notes?: ReactNode }) {
   const { me, logout, demo, setTab } = useShell()
   return (
     <aside className="sidebar">
-      <div className="brand"><span className="brand-logo"><IconBoard size={18} /></span>팀 업무 대시보드</div>
+      <div className="brand"><span className="brand-logo"><BrandMark size={18} /></span>팀 업무 대시보드</div>
       <TeamSwitcher />
       <nav className="side-nav" aria-label="메뉴">
         {TABS.map(({ id, label, Icon }) => (

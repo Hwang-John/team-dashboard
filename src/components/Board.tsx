@@ -25,7 +25,7 @@ import { PRIORITY_LABEL } from '../types'
 import { Avatar, ColorPicker, Field, Modal } from './ui'
 import { TaskModal } from './TaskModal'
 import { NotesPanel } from './Notes'
-import { IconClock, IconHand, IconPlus, IconSearch, IconText, IconClose } from './icons'
+import { IconChevronDown, IconChevronUp, IconClock, IconHand, IconPlus, IconSearch, IconSparkle, IconTarget, IconText, IconClose, IconMore } from './icons'
 import { PageHeader, useShell } from './shell'
 import { useIsMobile } from '../hooks/useIsMobile'
 
@@ -56,14 +56,14 @@ function dueLabel(due: string | null): { text: string; cls: string } | null {
   return { text, cls: '' }
 }
 
-function TaskCard({ task, member, done, onOpen, overlay }: { task: Task; member?: Member; done?: boolean; onOpen?: () => void; overlay?: boolean }) {
+function TaskCard({ task, member, done, mine, onOpen, overlay }: { task: Task; member?: Member; done?: boolean; mine?: boolean; onOpen?: () => void; overlay?: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, data: { type: 'task' } })
   const due = done ? null : dueLabel(task.due_date)
   return (
     <div
       ref={overlay ? undefined : setNodeRef}
       style={overlay ? undefined : { transform: CSS.Transform.toString(transform), transition }}
-      className={'card' + (isDragging && !overlay ? ' ghost' : '') + (overlay ? ' overlay' : '') + (done ? ' done' : '')}
+      className={'card' + (isDragging && !overlay ? ' ghost' : '') + (overlay ? ' overlay' : '') + (done ? ' done' : '') + (mine && !done ? ' mine' : '')}
       onClick={onOpen}
       {...(overlay ? {} : attributes)}
       {...(overlay ? {} : listeners)}
@@ -81,12 +81,13 @@ function TaskCard({ task, member, done, onOpen, overlay }: { task: Task; member?
 }
 
 function ColumnView({
-  column, taskIds, taskMap, memberMap, isAdmin, isLast, mobile, onOpenTask, onAddTask, onEditColumn,
+  column, taskIds, taskMap, memberMap, meId, isAdmin, isLast, mobile, onOpenTask, onAddTask, onEditColumn,
 }: {
   column: BoardColumn
   taskIds: string[]
   taskMap: Map<string, Task>
   memberMap: Map<string, Member>
+  meId: string
   isAdmin: boolean
   isLast: boolean
   mobile?: boolean
@@ -108,7 +109,7 @@ function ColumnView({
           <span className="count">{taskIds.length}</span>
           <span className="spacer" />
           {isAdmin && (
-            <button className="icon-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEditColumn(column)} aria-label="섹션 설정">⋯</button>
+            <button className="icon-btn" onPointerDown={(e) => e.stopPropagation()} onClick={() => onEditColumn(column)} aria-label="섹션 설정"><IconMore size={18} /></button>
           )}
         </header>
       )}
@@ -116,7 +117,7 @@ function ColumnView({
         <div className="column-body">
           {taskIds.map((id) => {
             const t = taskMap.get(id)
-            return t ? <TaskCard key={id} task={t} member={t.assignee_id ? memberMap.get(t.assignee_id) : undefined} done={isLast} onOpen={() => onOpenTask(t)} /> : null
+            return t ? <TaskCard key={id} task={t} member={t.assignee_id ? memberMap.get(t.assignee_id) : undefined} done={isLast} mine={t.assignee_id === meId} onOpen={() => onOpenTask(t)} /> : null
           })}
           {taskIds.length === 0 && <div className="empty-drop">{mobile ? '이 섹션에 업무가 없어요' : '여기로 끌어다 놓기'}</div>}
         </div>
@@ -145,6 +146,73 @@ function DropDock({ columns }: { columns: BoardColumn[] }) {
         {columns.map((c) => <DropZone key={c.id} column={c} />)}
       </div>
     </div>
+  )
+}
+
+const FOCUS_KEY = 'td-focus-collapsed'
+
+/** 보드 맨 위: 로그인한 사람에게 배정된 진행 중 업무 (마감 가까운 순) */
+function MyFocus({ ws, me, today, onOpen, onlyMine, toggleMine }: { ws: Workspace; me: Member; today: string; onOpen: (t: Task) => void; onlyMine: boolean; toggleMine: () => void }) {
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(FOCUS_KEY) === '1')
+  const toggle = () => {
+    localStorage.setItem(FOCUS_KEY, collapsed ? '0' : '1')
+    setCollapsed(!collapsed)
+  }
+  const doneIds = doneColumnIds(ws.columns)
+  const colMap = new Map(ws.columns.map((c) => [c.id, c]))
+  const key = (t: Task) => t.due_date ?? '9999-12-31'
+  const mine = ws.tasks
+    .filter((t) => t.assignee_id === me.id && !doneIds.has(t.column_id))
+    .sort((a, b) => (key(a) === key(b) ? a.position - b.position : key(a) < key(b) ? -1 : 1))
+  const weekEnd = toDateStr(new Date(Date.now() + 6 * 86400_000))
+  const overdue = mine.filter((t) => t.due_date && t.due_date < today).length
+  const dueToday = mine.filter((t) => t.due_date === today).length
+  const thisWeek = mine.filter((t) => t.due_date && t.due_date >= today && t.due_date <= weekEnd).length
+  const hour = new Date().getHours()
+  const greet = hour < 11 ? '좋은 아침이에요' : hour < 18 ? '오늘도 화이팅' : '오늘 하루도 수고 많았어요'
+  return (
+    <section className="focus" aria-label="내 업무">
+      <div className="focus-head">
+        <div className="focus-hello">
+          <span>{greet}, {me.name}님</span>
+          <h2>{mine.length ? <>진행할 내 업무 <em>{mine.length}개</em></> : '진행할 내 업무가 없어요'}</h2>
+        </div>
+        {mine.length > 0 && (
+          <div className="focus-stats">
+            <span className={'focus-stat' + (overdue ? ' bad' : '')}>마감 지남 <b>{overdue}</b></span>
+            <span className={'focus-stat' + (dueToday ? ' hot' : '')}>오늘 마감 <b>{dueToday}</b></span>
+            <span className="focus-stat">이번 주 <b>{thisWeek}</b></span>
+          </div>
+        )}
+        <button className={'focus-toggle' + (onlyMine ? ' on' : '')} onClick={toggleMine} aria-pressed={onlyMine}>
+          <IconTarget size={14} /> {onlyMine ? '전체 업무 보기' : '보드에 내 업무만'}
+        </button>
+        <button className="focus-toggle" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? '내 업무 펼치기' : '내 업무 접기'} style={{ marginLeft: 0, padding: '0 9px' }}>
+          {collapsed ? <IconChevronDown size={16} /> : <IconChevronUp size={16} />}
+        </button>
+      </div>
+      {!collapsed && (mine.length ? (
+        <div className="focus-list">
+          {mine.slice(0, 15).map((t) => {
+            const col = colMap.get(t.column_id)
+            const due = dueLabel(t.due_date)
+            return (
+              <button key={t.id} className="focus-item" onClick={() => onOpen(t)}>
+                <span className="focus-item-top">
+                  <i className="col-dot" style={{ background: col?.color }} />
+                  {col?.name}
+                  {t.priority !== 'normal' && <span className={`badge p-${t.priority}`} style={{ marginLeft: 'auto' }}>{PRIORITY_LABEL[t.priority]}</span>}
+                </span>
+                <span className="focus-item-title">{t.title}</span>
+                {due ? <span className={`due ${due.cls}`}><IconClock size={12} />{due.text}</span> : <span className="due">마감일 없음</span>}
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="focus-empty"><IconSparkle size={18} /> 지금은 맡은 업무를 모두 끝냈어요. 새로 배정되면 여기에 가장 먼저 보여요.</div>
+      ))}
+    </section>
   )
 }
 
@@ -282,8 +350,10 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       if (q && !t.title.toLowerCase().includes(q) && !t.description.toLowerCase().includes(q)) return false
       return true
     })
-    // 마감일 가까운 순(지난 것 포함)으로 위에 표시, 마감일 없는 업무는 아래. 같은 날짜끼리는 끌어놓은 순서 유지
+    // 내 업무를 맨 위로 → 그다음 마감일 가까운 순(지난 것 포함), 마감일 없는 업무는 아래. 같은 날짜끼리는 끌어놓은 순서 유지
     return [...list].sort((x, y) => {
+      const xm = x.assignee_id === me.id, ym = y.assignee_id === me.id
+      if (xm !== ym) return xm ? -1 : 1
       if (x.due_date !== y.due_date) {
         if (!x.due_date) return 1
         if (!y.due_date) return -1
@@ -291,7 +361,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       }
       return x.position - y.position
     })
-  }, [ws.tasks, ws.columns, assignee, query])
+  }, [ws.tasks, ws.columns, assignee, query, me.id])
 
   const baseContainers = useMemo(() => {
     const c: Containers = Object.fromEntries(ws.columns.map((col) => [col.id, [] as string[]]))
@@ -439,11 +509,13 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       />
       {isMobile && (searchOpen || query) && searchBox}
 
+      <MyFocus ws={ws} me={me} today={today} onOpen={setOpenTask} onlyMine={assignee === me.id} toggleMine={() => setAssignee((cur) => (cur === me.id ? 'all' : me.id))} />
+
       <Kpis ws={ws} openTasks={openTasks} today={today} />
 
       <div className="chips scroll">
         <button className={'chip' + (assignee === 'all' ? ' on' : '')} onClick={() => setAssignee('all')}>전체</button>
-        <button className={'chip' + (assignee === me.id ? ' on' : '')} onClick={() => setAssignee(me.id)}><span className="dot" style={{ background: me.color }} /> 내 업무</button>
+        <button className={'chip mine' + (assignee === me.id ? ' on' : '')} onClick={() => setAssignee(me.id)}><span className="dot" style={{ background: me.color }} /> 내 업무</button>
         {ws.members.filter((m) => m.id !== me.id).map((m) => (
           <button key={m.id} className={'chip' + (assignee === m.id ? ' on' : '')} onClick={() => setAssignee(m.id)}>
             <span className="dot" style={{ background: m.color }} /> {m.name}
@@ -483,6 +555,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
                   taskIds={containers[col.id] ?? []}
                   taskMap={taskMap}
                   memberMap={memberMap}
+                  meId={me.id}
                   isAdmin={isAdmin}
                   isLast={isDoneColumn(col)}
                   mobile={isMobile}

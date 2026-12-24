@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Placeholder } from '@tiptap/extensions'
+import { IconLink } from './icons'
 
 /** 링크는 웹 주소·메일만 허용 (javascript:, data: 같은 위험한 주소는 거부) */
 const SAFE_URL = /^(https?:\/\/|mailto:)/i
@@ -95,7 +96,7 @@ function Toolbar({ editor, onLink, compact }: { editor: Editor; onLink: () => vo
         </button>
       ))}
       <button type="button" className={'md-link-btn' + (s.link ? ' on' : '')} title="링크 넣기 (Ctrl+K)" aria-label="링크 넣기" onMouseDown={(e) => e.preventDefault()} onClick={onLink}>
-        {compact ? '🔗' : '🔗 링크'}
+        <IconLink size={15} />{!compact && ' 링크'}
       </button>
     </div>
   )

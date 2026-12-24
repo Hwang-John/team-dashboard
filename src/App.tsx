@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { DEMO_MODE, appUrl, supabase } from './lib/supabase'
+import { DEMO_MODE, appUrl, getRemember, setRemember, supabase } from './lib/supabase'
+import { BrandMark, GoogleG } from './components/icons'
 import { api } from './lib/api'
 import { useWorkspace } from './hooks/useWorkspace'
 import { Board } from './components/Board'
@@ -20,29 +21,88 @@ function initialTab(): Tab {
   return (TABS.find((t) => t.id === h)?.id ?? 'board') as Tab
 }
 
+// 자동 로그인: 마지막으로 로그인한 계정(이 브라우저에만 저장)으로 버튼 없이 다시 로그인
+const LAST_EMAIL_KEY = 'td-last-email'
+const SIGNED_OUT_KEY = 'td-signed-out' // 직접 로그아웃했으면 자동으로 다시 들어가지 않음
+const AUTO_TRIED_KEY = 'td-auto-tried' // 같은 탭에서 자동 시도는 한 번만 (실패 시 무한 반복 방지)
+
+function startGoogleLogin(hint?: string) {
+  return supabase!.auth.signInWithOAuth({
+    provider: 'google',
+    // 계정을 알면 그 계정으로 바로, 모르면 계정 선택 화면
+    options: { redirectTo: appUrl(), queryParams: hint ? { login_hint: hint } : { prompt: 'select_account' } },
+  })
+}
+
 function Login({ message }: { message?: string }) {
+  const [remember, setRememberState] = useState(getRemember)
+  const lastEmail = remember ? localStorage.getItem(LAST_EMAIL_KEY) : null
+  const [auto, setAuto] = useState(
+    () => !message && remember && !!lastEmail && !localStorage.getItem(SIGNED_OUT_KEY) && !sessionStorage.getItem(AUTO_TRIED_KEY),
+  )
   const [busy, setBusy] = useState(false)
-  const login = async () => {
+
+  useEffect(() => {
+    if (!auto || !lastEmail) return
+    sessionStorage.setItem(AUTO_TRIED_KEY, '1')
+    const t = setTimeout(() => {
+      startGoogleLogin(lastEmail).then(({ error }) => error && setAuto(false))
+    }, 700) // 잠깐 화면을 보여 줘서 '취소'할 틈을 둠
+    return () => clearTimeout(t)
+  }, [auto, lastEmail])
+
+  const login = async (hint?: string) => {
     setBusy(true)
-    const { error } = await supabase!.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: appUrl(), queryParams: { prompt: 'select_account' } },
-    })
+    setRemember(remember)
+    if (!remember) localStorage.removeItem(LAST_EMAIL_KEY)
+    localStorage.removeItem(SIGNED_OUT_KEY)
+    const { error } = await startGoogleLogin(hint)
     if (error) {
       alert(error.message)
       setBusy(false)
     }
   }
+  const forget = () => {
+    localStorage.removeItem(LAST_EMAIL_KEY)
+    setAuto(false)
+    login()
+  }
+
   return (
-    <div className="center-screen">
+    <div className="center-screen login-screen">
       <div className="login-card">
-        <div className="logo">▦</div>
+        <div className="logo"><BrandMark size={28} /></div>
         <h1>팀 업무 대시보드</h1>
-        <p className="muted">팀원으로 등록된 구글 계정으로 로그인하세요.</p>
-        {message && <p className="hint error">{message}</p>}
-        <button className="btn google" onClick={login} disabled={busy}>
-          <span className="g">G</span> Google 계정으로 로그인
-        </button>
+        {auto ? (
+          <div className="login-auto" role="status">
+            <div className="spinner" />
+            <p className="muted"><b style={{ color: 'var(--text)' }}>{lastEmail}</b><br />계정으로 자동 로그인하는 중…</p>
+            <button className="btn small" onClick={() => setAuto(false)}>취소</button>
+          </div>
+        ) : (
+          <>
+            <p className="muted">팀원으로 등록된 구글 계정으로 로그인하세요.</p>
+            {message && <p className="hint error">{message}</p>}
+            {lastEmail ? (
+              <>
+                <button className="btn google" onClick={() => login(lastEmail)} disabled={busy}>
+                  <GoogleG size={20} /> {lastEmail}(으)로 계속
+                </button>
+                <button className="link-btn" onClick={forget} disabled={busy}>다른 계정으로 로그인</button>
+              </>
+            ) : (
+              <button className="btn google" onClick={() => login()} disabled={busy}>
+                <GoogleG size={20} /> Google 계정으로 로그인
+              </button>
+            )}
+            <label className="remember">
+              <input type="checkbox" checked={remember} onChange={(e) => { setRememberState(e.target.checked); setRemember(e.target.checked) }} />
+              <span className="switch" aria-hidden="true" />
+              자동 로그인
+            </label>
+            <p className="login-last">{remember ? '이 기기에서 로그인 상태를 유지해요.' : '브라우저를 닫으면 로그아웃돼요. 공용 PC라면 꺼 두세요.'}</p>
+          </>
+        )}
       </div>
     </div>
   )
@@ -83,6 +143,14 @@ export default function App() {
     const { data } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s)
       setAuthReady(true)
+      const mail = s?.user.email?.toLowerCase()
+      if (mail) {
+        // 로그인 성공: 자동 로그인을 켠 경우에만 이 계정을 기억
+        localStorage.removeItem(SIGNED_OUT_KEY)
+        sessionStorage.removeItem(AUTO_TRIED_KEY)
+        if (getRemember()) localStorage.setItem(LAST_EMAIL_KEY, mail)
+        else localStorage.removeItem(LAST_EMAIL_KEY)
+      }
     })
     return () => data.subscription.unsubscribe()
   }, [])
@@ -138,10 +206,12 @@ export default function App() {
 
   if (!DEMO_MODE && !supabase) return <NotConfigured />
   if (DEMO_MODE && !import.meta.env.DEV) return <NotConfigured />
-  if (!authReady) return <div className="center-screen muted">불러오는 중…</div>
+  if (!authReady) return <Loading />
   if (!signedIn || !email) return <Login message={authError} />
+  // 개발용 데모: 주소 끝에 ?preview=login 을 붙이면 로그인 화면 미리보기
+  if (DEMO_MODE && import.meta.env.DEV && window.location.search.includes('preview=login')) return <Login />
   if (ctx?.email !== email) {
-    if (!ctxError) return <div className="center-screen muted">불러오는 중…</div>
+    if (!ctxError) return <Loading />
     return (
       <div className="center-screen">
         <div className="login-card">
@@ -156,7 +226,10 @@ export default function App() {
   const { owner, teams } = ctx.data
   const mine = teams.filter((t) => t.member)
   const team = mine.find((t) => t.id === teamId) ?? mine[0]
-  const logout = () => supabase?.auth.signOut()
+  const logout = () => {
+    localStorage.setItem(SIGNED_OUT_KEY, '1')
+    supabase?.auth.signOut()
+  }
   const switchTeam = (id: string) => {
     localStorage.setItem(TEAM_KEY, id)
     setTeamId(id)
@@ -178,6 +251,14 @@ export default function App() {
       <TeamApp key={team.id} team={team} teams={teams} owner={owner} email={email} tab={tab} setTab={setTab} notice={notice} logout={logout} switchTeam={switchTeam} openTeams={() => setTeamsOpen(true)} />
       {modal}
     </>
+  )
+}
+
+function Loading() {
+  return (
+    <div className="center-screen">
+      <div className="loading-screen" role="status"><div className="spinner" />불러오는 중…</div>
+    </div>
   )
 }
 
@@ -210,7 +291,7 @@ type TeamAppProps = {
 /** 선택한 팀 하나의 화면 */
 function TeamApp({ team, teams, owner, email, tab, setTab, notice, logout, switchTeam, openTeams }: TeamAppProps) {
   const ws = useWorkspace(team.id)
-  if (ws.loading) return <div className="center-screen muted">불러오는 중…</div>
+  if (ws.loading) return <Loading />
   const me = ws.members.find((m) => m.email === email)
   if (!me) return <NoAccess email={email} logout={logout} />
 

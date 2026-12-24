@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Workspace } from '../hooks/useWorkspace'
 import type { AppNotification, Task } from '../types'
 import { TaskModal } from './TaskModal'
-import { IconBell, IconClose } from './icons'
+import { IconBell, IconClose, IconMonitor } from './icons'
 
 const TOAST_MS = 6000
 type Toast = { n: AppNotification; leaving: boolean }
@@ -111,7 +111,7 @@ export function NotificationBell({ ws }: { ws: Workspace }) {
             {unread.length > 0 && <button className="link-btn" onClick={() => ws.markNotificationsRead(unread.map((n) => n.id))}>모두 읽음</button>}
           </div>
           {canNotify() && permission === 'default' && (
-            <button className="bell-permit" onClick={askPermission}>💻 PC 알림 켜기 <span>대시보드를 열어 두면 화면 구석에도 알려 드려요</span></button>
+            <button className="bell-permit" onClick={askPermission}><IconMonitor size={20} /><div>PC 알림 켜기 <span>대시보드를 열어 두면 화면 구석에도 알려 드려요</span></div></button>
           )}
           {list.length === 0 ? (
             <p className="bell-empty muted">아직 알림이 없어요.<br />관리자가 나에게 업무를 배정하면 여기에 표시돼요.</p>
