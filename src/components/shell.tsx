@@ -133,6 +133,7 @@ function TeamLogo() {
       const blob = await resizeImage(file, 128, true)
       const url = await api.uploadImage('logo', team.id, me.id, blob)
       await api.setTeamLogo(team.id, url)
+      void api.cleanupImages('logo', team.id, me.id, url)
       refreshContext()
     } catch (e) {
       showError(e instanceof Error ? e.message : '로고를 바꾸지 못했어요.')
@@ -145,6 +146,7 @@ function TeamLogo() {
     setBusy(true)
     try {
       await api.setTeamLogo(team.id, null)
+      void api.cleanupImages('logo', team.id, me.id, null)
       refreshContext()
     } catch (e) {
       showError(e instanceof Error ? e.message : '로고를 지우지 못했어요.')

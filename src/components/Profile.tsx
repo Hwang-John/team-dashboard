@@ -66,6 +66,7 @@ export function ProfileModal({ ws, me, onClose }: { ws: Workspace; me: Member; o
       else avatar = await api.memberAvatar(me.id)
       await api.updateMyProfile(ws.teamId, { name: name.trim(), avatar_url: avatar, phone: phone.trim(), address: address.trim(), contact_email: contactEmail.trim() })
       if (photo && photo !== 'removed' && (await api.memberAvatar(me.id)) !== avatar) throw new Error('사진을 올렸지만 서버에 반영되지 않았어요. 잠시 후 다시 시도해 주세요.')
+      if (photo) void api.cleanupImages('avatar', ws.teamId, me.id, avatar)
       await ws.reload()
       onClose()
     } catch (e) {

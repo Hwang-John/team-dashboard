@@ -37,6 +37,8 @@ export interface Api {
   /** 이미지를 올리고 공개 주소를 돌려준다. avatar는 본인 폴더, logo는 팀 폴더에 저장 */
   uploadImage(kind: 'avatar' | 'logo', teamId: string, memberId: string, blob: Blob): Promise<string>
   setTeamLogo(teamId: string, url: string | null): Promise<void>
+  /** 현재 쓰는 파일(keepUrl) 외에 내 폴더에 남은 옛 이미지를 지운다. 실패해도 조용히 넘어간다 */
+  cleanupImages(kind: 'avatar' | 'logo', teamId: string, memberId: string, keepUrl: string | null): Promise<void>
 }
 
 // ---------------- Supabase ----------------
@@ -183,6 +185,18 @@ const supabaseApi: Api = {
     const { error } = await supabase!.storage.from(bucket).upload(path, blob, { contentType: 'image/webp', cacheControl: '31536000' })
     if (error) throw new Error(friendly(error.message))
     return supabase!.storage.from(bucket).getPublicUrl(path).data.publicUrl
+  },
+  async cleanupImages(kind, teamId, memberId, keepUrl) {
+    try {
+      const bucket = kind === 'avatar' ? 'avatars' : 'team-logos'
+      const folder = kind === 'avatar' ? `${teamId}/${memberId}` : teamId
+      const keep = keepUrl ? decodeURIComponent(keepUrl.split('?')[0].split('/').pop() ?? '') : ''
+      const { data } = await supabase!.storage.from(bucket).list(folder, { limit: 100 })
+      const old = (data ?? []).filter((f) => f.id && f.name !== keep).map((f) => `${folder}/${f.name}`)
+      if (old.length) await supabase!.storage.from(bucket).remove(old)
+    } catch {
+      /* 정리는 덤: 실패해도 저장 결과에는 영향 없음 */
+    }
   },
   async setTeamLogo(teamId, url) {
     const { error } = await supabase!.rpc('set_team_logo', { p_team: teamId, p_url: url })
@@ -388,6 +402,7 @@ const demoApi: Api = {
       r.readAsDataURL(blob)
     })
   },
+  async cleanupImages() {},
   async setTeamLogo(teamId, url) {
     localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify(readDemoTeams().map((t) => (t.id === teamId ? { ...t, logo_url: url } : t))))
   },
