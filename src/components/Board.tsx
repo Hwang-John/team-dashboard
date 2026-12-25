@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -25,10 +25,11 @@ import { PRIORITY_LABEL } from '../types'
 import { Avatar, ColorPicker, Field, Modal } from './ui'
 import { TaskModal } from './TaskModal'
 import { NotesPanel } from './Notes'
-import { IconChevronDown, IconChevronUp, IconClock, IconHand, IconPlus, IconSearch, IconSparkle, IconTarget, IconText, IconClose, IconMore } from './icons'
+import { IconClock, IconHand, IconPlus, IconSearch, IconText, IconClose, IconMore } from './icons'
 import { PageHeader, useShell } from './shell'
 import { useIsMobile } from '../hooks/useIsMobile'
 
+const SIDE_KEY = 'td-side-open'
 const COL = 'col:'
 const DOCK = 'dock:'
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토']
@@ -112,7 +113,7 @@ function ColumnView({
     disabled: !isAdmin || mobile, // 섹션 순서 변경은 데스크톱에서만
   })
   return (
-    <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={'column' + (isDragging ? ' ghost' : '') + (mobile ? ' mobile' : '')}>
+    <section ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, '--col': column.color } as CSSProperties} className={'column' + (isDragging ? ' ghost' : '') + (mobile ? ' mobile' : '')}>
       {!mobile && (
         <header className="column-head" {...attributes} {...listeners} style={{ cursor: isAdmin ? 'grab' : 'default' }}>
           <span className="dot" style={{ background: column.color }} />
@@ -160,94 +161,31 @@ function DropDock({ columns }: { columns: BoardColumn[] }) {
   )
 }
 
-const FOCUS_KEY = 'td-focus-collapsed'
-
-/** 보드 맨 위: 로그인한 사람에게 배정된 진행 중 업무 (마감 가까운 순) */
-function MyFocus({ ws, me, today, onOpen, onlyMine, toggleMine, onPickDue }: { ws: Workspace; me: Member; today: string; onOpen: (t: Task) => void; onlyMine: boolean; toggleMine: () => void; onPickDue: (f: DueFilter) => void }) {
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem(FOCUS_KEY) === '1')
-  const toggle = () => {
-    localStorage.setItem(FOCUS_KEY, collapsed ? '0' : '1')
-    setCollapsed(!collapsed)
-  }
-  const doneIds = doneColumnIds(ws.columns)
-  const colMap = new Map(ws.columns.map((c) => [c.id, c]))
-  const key = (t: Task) => t.due_date ?? '9999-12-31'
-  const mine = ws.tasks
-    .filter((t) => t.assignee_id === me.id && !doneIds.has(t.column_id))
-    .sort((a, b) => (key(a) === key(b) ? a.position - b.position : key(a) < key(b) ? -1 : 1))
-  const weekEnd = toDateStr(new Date(Date.now() + 6 * 86400_000))
-  const overdue = mine.filter((t) => t.due_date && t.due_date < today).length
-  const dueToday = mine.filter((t) => t.due_date === today).length
-  const thisWeek = mine.filter((t) => t.due_date && t.due_date >= today && t.due_date <= weekEnd).length
-  const hour = new Date().getHours()
-  const greet = hour < 11 ? '좋은 아침이에요' : hour < 18 ? '오늘도 화이팅' : '오늘 하루도 수고 많았어요'
-  return (
-    <section className="focus" aria-label="내 업무">
-      <div className="focus-head">
-        <div className="focus-hello">
-          <span>{greet}, {me.name}님</span>
-          <h2>{mine.length ? <>진행할 내 업무 <em>{mine.length}개</em></> : '진행할 내 업무가 없어요'}</h2>
-        </div>
-        {mine.length > 0 && (
-          <div className="focus-stats">
-            <button className={'focus-stat' + (overdue ? ' bad' : '')} disabled={!overdue} onClick={() => onPickDue('overdue')}>마감 지남 <b>{overdue}</b></button>
-            <button className={'focus-stat' + (dueToday ? ' hot' : '')} disabled={!dueToday} onClick={() => onPickDue('today')}>오늘 마감 <b>{dueToday}</b></button>
-            <button className="focus-stat" disabled={!thisWeek} onClick={() => onPickDue('week')}>이번 주 <b>{thisWeek}</b></button>
-          </div>
-        )}
-        <button className={'focus-toggle' + (onlyMine ? ' on' : '')} onClick={toggleMine} aria-pressed={onlyMine}>
-          <IconTarget size={14} /> {onlyMine ? '전체 업무 보기' : '보드에 내 업무만'}
-        </button>
-        <button className="focus-toggle" onClick={toggle} aria-expanded={!collapsed} aria-label={collapsed ? '내 업무 펼치기' : '내 업무 접기'} style={{ marginLeft: 0, padding: '0 9px' }}>
-          {collapsed ? <IconChevronDown size={16} /> : <IconChevronUp size={16} />}
-        </button>
-      </div>
-      {!collapsed && (mine.length ? (
-        <div className="focus-list">
-          {mine.slice(0, 15).map((t) => {
-            const col = colMap.get(t.column_id)
-            const due = dueLabel(t.due_date)
-            return (
-              <button key={t.id} className="focus-item" onClick={() => onOpen(t)}>
-                <span className="focus-item-top">
-                  <i className="col-dot" style={{ background: col?.color }} />
-                  {col?.name}
-                  {t.priority !== 'normal' && <span className={`badge p-${t.priority}`} style={{ marginLeft: 'auto' }}>{PRIORITY_LABEL[t.priority]}</span>}
-                </span>
-                <span className="focus-item-title">{t.title}</span>
-                {due ? <span className={`due ${due.cls}`}><IconClock size={12} />{due.text}</span> : <span className="due">마감일 없음</span>}
-              </button>
-            )
-          })}
-        </div>
-      ) : (
-        <div className="focus-empty"><IconSparkle size={18} /> 지금은 맡은 업무를 모두 끝냈어요. 새로 배정되면 여기에 가장 먼저 보여요.</div>
-      ))}
-    </section>
-  )
-}
-
-function Kpis({ ws, openTasks, today, active, onPickDue, onShowAll, onCalendar }: { ws: Workspace; openTasks: Task[]; today: string; active: DueFilter | null; onPickDue: (f: DueFilter) => void; onShowAll: () => void; onCalendar: () => void }) {
+/** 보드 위 한 줄 요약: 숫자를 누르면 그 조건의 업무만 보인다. 현재 선택한 담당자 기준으로 센다. */
+function Stats({ ws, openTasks, today, active, onPickDue, onClear, onCalendar, trailing }: { ws: Workspace; openTasks: Task[]; today: string; active: DueFilter | null; onPickDue: (f: DueFilter) => void; onClear: () => void; onCalendar: () => void; trailing?: ReactNode }) {
   const memberMap = new Map(ws.members.map((m) => [m.id, m]))
-  const overdue = openTasks.filter((t) => t.due_date && t.due_date < today)
-  const weekEnd = toDateStr(new Date(Date.now() + 6 * 86400_000))
-  const thisWeek = openTasks.filter((t) => t.due_date && t.due_date >= today && t.due_date <= weekEnd)
-  const dueToday = thisWeek.filter((t) => t.due_date === today).length
-  const overdueBy = new Map<string, number>()
-  for (const t of overdue) {
-    const n = t.assignee_id ? (memberMap.get(t.assignee_id)?.name ?? '미배정') : '미배정'
-    overdueBy.set(n, (overdueBy.get(n) ?? 0) + 1)
-  }
+  const overdue = openTasks.filter((t) => matchesDue(t.due_date, 'overdue')).length
+  const dueToday = openTasks.filter((t) => t.due_date === today).length
+  const thisWeek = openTasks.filter((t) => matchesDue(t.due_date, 'week')).length
   const now = Date.now()
   const away = ws.events.filter((e) => e.category === 'vacation' && e.member_id && new Date(e.start_at).getTime() <= now && new Date(e.end_at).getTime() > now)
   const awayNames = [...new Set(away.map((e) => memberMap.get(e.member_id!)?.name).filter(Boolean))]
-  const doneCount = ws.tasks.length - openTasks.length
+  const item = (label: string, n: number, f: DueFilter, tone?: 'bad' | 'warn') => (
+    <button className={'stat-chip' + (active === f ? ' on' : '') + (n && tone ? ' ' + tone : '')} aria-pressed={active === f} disabled={!n} onClick={() => onPickDue(f)}>
+      <span>{label}</span><b>{n}</b>
+    </button>
+  )
   return (
-    <div className="kpis only-desktop">
-      <button className="kpi" onClick={onShowAll} title="전체 업무 보기"><span>진행할 업무</span><b>{openTasks.length}</b><small>완료 {doneCount}개 포함 전체 {ws.tasks.length}개</small></button>
-      <button className={'kpi' + (active === 'overdue' ? ' on' : '')} aria-pressed={active === 'overdue'} disabled={!overdue.length} onClick={() => onPickDue('overdue')}><span>마감 지남</span><b className={overdue.length ? 'bad' : ''}>{overdue.length}</b><small>{overdue.length ? [...overdueBy].map(([n, c]) => `${n} ${c}`).join(' · ') : '모두 기한 내예요'}</small></button>
-      <button className={'kpi' + (active === 'week' ? ' on' : '')} aria-pressed={active === 'week'} disabled={!thisWeek.length} onClick={() => onPickDue('week')}><span>이번 주 마감</span><b>{thisWeek.length}</b><small>{dueToday ? `오늘 마감 ${dueToday}개` : '오늘 마감 없음'}</small></button>
-      <button className="kpi" onClick={onCalendar} title="캘린더 보기"><span>오늘 부재</span><b className="names">{awayNames.length ? awayNames.join(', ') : '없음'}</b><small>{awayNames.length ? '휴가 일정 기준' : '모두 출근해요'}</small></button>
+    <div className="stats" role="group" aria-label="업무 요약">
+      <button className="stat-chip" onClick={onClear} title="마감 필터 해제"><span>진행할 업무</span><b>{openTasks.length}</b></button>
+      {item('마감 지남', overdue, 'overdue', 'bad')}
+      {item('오늘 마감', dueToday, 'today', 'warn')}
+      {item('이번 주', thisWeek, 'week')}
+      <span className="spacer" />
+      <button className="stat-away" onClick={onCalendar} title="캘린더 보기">
+        <span>오늘 부재</span><b>{awayNames.length ? awayNames.join(', ') : '없음'}</b>
+      </button>
+      {trailing}
     </div>
   )
 }
@@ -342,6 +280,12 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   const { setTab } = useShell()
   const [mobileCol, setMobileCol] = useState<string | undefined>()
   const [searchOpen, setSearchOpen] = useState(false)
+  // 오른쪽 현황 패널: 좁은 화면에서는 기본으로 접어 칸반이 넓게 보이게 한다 (선택은 기억)
+  const [sideOpen, setSideOpen] = useState(() => (localStorage.getItem(SIDE_KEY) ?? (window.innerWidth >= 1600 ? '1' : '0')) === '1')
+  const toggleSide = () => {
+    localStorage.setItem(SIDE_KEY, sideOpen ? '0' : '1')
+    setSideOpen(!sideOpen)
+  }
   const [showTip, setShowTip] = useState(() => !localStorage.getItem('td-tip-longpress'))
   const hideTip = () => {
     localStorage.setItem('td-tip-longpress', '1')
@@ -490,6 +434,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   const activeTask = activeId && !activeId.startsWith(COL) ? taskMap.get(activeId) : undefined
   const doneIds = doneColumnIds(ws.columns)
   const openTasks = ws.tasks.filter((t) => !doneIds.has(t.column_id))
+  const scopedOpen = openTasks.filter((t) => assignee === 'all' || (assignee === 'none' ? !t.assignee_id : t.assignee_id === assignee))
   const now = new Date()
   const today = toDateStr(now)
   const currentCol = ws.columns.find((c) => c.id === mobileCol) ?? ws.columns[0]
@@ -537,9 +482,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       />
       {isMobile && (searchOpen || query) && searchBox}
 
-      <MyFocus ws={ws} me={me} today={today} onOpen={setOpenTask} onlyMine={assignee === me.id} toggleMine={() => { setDueFilter(null); setAssignee((cur) => (cur === me.id ? 'all' : me.id)) }} onPickDue={(f) => pickDue(f, me.id)} />
-
-      <Kpis ws={ws} openTasks={openTasks} today={today} active={assignee === 'all' ? dueFilter : null} onPickDue={(f) => pickDue(f, 'all')} onShowAll={showAll} onCalendar={() => setTab('calendar')} />
+      <Stats ws={ws} openTasks={scopedOpen} today={today} active={dueFilter} onPickDue={(f) => pickDue(f, assignee)} onClear={() => setDueFilter(null)} onCalendar={() => setTab('calendar')} trailing={!isMobile && <button className="btn small" onClick={toggleSide} aria-pressed={sideOpen}>{sideOpen ? '현황 패널 숨기기' : '현황 패널 보기'}</button>} />
 
       {dueFilter && (
         <div className="filter-note" role="status">
@@ -609,7 +552,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
             {activeTask ? <TaskCard task={activeTask} member={activeTask.assignee_id ? memberMap.get(activeTask.assignee_id) : undefined} overlay /> : null}
           </DragOverlay>
         </DndContext>
-        {!isMobile && (
+        {!isMobile && sideOpen && (
           <div className="board-side">
             <WorkloadPanel ws={ws} onPick={(id) => setAssignee((cur) => (cur === id ? 'all' : id))} />
             <Upcoming ws={ws} onMore={() => setTab('calendar')} />
