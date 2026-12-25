@@ -130,7 +130,7 @@ function TeamLogo() {
     if (!file) return
     setBusy(true)
     try {
-      const blob = await resizeImage(file, 256, false)
+      const blob = await resizeImage(file, 128, true)
       const url = await api.uploadImage('logo', team.id, me.id, blob)
       await api.setTeamLogo(team.id, url)
       refreshContext()

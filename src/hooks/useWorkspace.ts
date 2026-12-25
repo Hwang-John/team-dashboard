@@ -17,9 +17,12 @@ export function useWorkspace(teamId: string) {
     errTimer.current = window.setTimeout(() => setError(null), 5000)
   }, [])
 
+  const seq = useRef(0)
   const reload = useCallback(async () => {
+    const mine = ++seq.current
     try {
-      setData(await api.loadAll(teamId))
+      const next = await api.loadAll(teamId)
+      if (mine === seq.current) setData(next) // 늦게 도착한 옛 응답이 최신 화면을 덮어쓰지 않게
     } catch (e) {
       showError(e instanceof Error ? e.message : '데이터를 불러오지 못했습니다.')
     } finally {

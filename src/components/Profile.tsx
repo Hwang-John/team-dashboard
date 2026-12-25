@@ -59,10 +59,13 @@ export function ProfileModal({ ws, me, onClose }: { ws: Workspace; me: Member; o
     if (!PHONE_RE.test(phone)) return setError('전화번호는 숫자, +, -, 괄호만 쓸 수 있어요.')
     setBusy(true)
     try {
-      let avatar = me.avatar_url ?? null
+      // 사진을 안 건드렸으면 화면 상태가 아니라 서버에 저장된 값을 그대로 유지한다
+      let avatar: string | null
       if (photo === 'removed') avatar = null
       else if (photo) avatar = await api.uploadImage('avatar', ws.teamId, me.id, photo.blob)
+      else avatar = await api.memberAvatar(me.id)
       await api.updateMyProfile(ws.teamId, { name: name.trim(), avatar_url: avatar, phone: phone.trim(), address: address.trim(), contact_email: contactEmail.trim() })
+      if (photo && photo !== 'removed' && (await api.memberAvatar(me.id)) !== avatar) throw new Error('사진을 올렸지만 서버에 반영되지 않았어요. 잠시 후 다시 시도해 주세요.')
       await ws.reload()
       onClose()
     } catch (e) {

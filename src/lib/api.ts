@@ -31,6 +31,8 @@ export interface Api {
   confirmCalendar(state: string): Promise<{ count: number; email: string }>
   disconnectCalendar(teamId: string): Promise<void>
   myContact(memberId: string): Promise<Contact>
+  /** 서버에 저장된 최신 사진 주소 (화면 상태가 오래됐을 때 사진이 지워지는 걸 막기 위해) */
+  memberAvatar(memberId: string): Promise<string | null>
   updateMyProfile(teamId: string, p: { name: string; avatar_url: string | null } & Contact): Promise<void>
   /** 이미지를 올리고 공개 주소를 돌려준다. avatar는 본인 폴더, logo는 팀 폴더에 저장 */
   uploadImage(kind: 'avatar' | 'logo', teamId: string, memberId: string, blob: Blob): Promise<string>
@@ -165,6 +167,11 @@ const supabaseApi: Api = {
     const { data, error } = await supabase!.from('member_contacts').select('phone,address,contact_email').eq('member_id', memberId).maybeSingle()
     if (error) throw new Error(friendly(error.message))
     return (data as Contact | null) ?? { phone: '', address: '', contact_email: '' }
+  },
+  async memberAvatar(memberId) {
+    const { data, error } = await supabase!.from('members').select('avatar_url').eq('id', memberId).maybeSingle()
+    if (error) throw new Error(friendly(error.message))
+    return (data as { avatar_url: string | null } | null)?.avatar_url ?? null
   },
   async updateMyProfile(teamId, p) {
     const { error } = await supabase!.rpc('update_my_profile', { p_team: teamId, p_name: p.name, p_avatar_url: p.avatar_url, p_phone: p.phone, p_address: p.address, p_contact_email: p.contact_email })
@@ -359,6 +366,9 @@ const demoApi: Api = {
   async disconnectCalendar() {},
   async myContact(memberId) {
     return JSON.parse(localStorage.getItem('td-demo-contact-' + memberId) ?? 'null') ?? { phone: '', address: '', contact_email: '' }
+  },
+  async memberAvatar(memberId) {
+    return readDemo().members.find((m) => m.id === memberId)?.avatar_url ?? null
   },
   async updateMyProfile(_teamId, p) {
     const s = readDemo()

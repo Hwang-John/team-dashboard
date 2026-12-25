@@ -899,7 +899,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .brand-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-collapse { flex-shrink: 0; margin-left: auto; }
 .brand-logo { flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.brand-logo img { width: 100%; height: 100%; object-fit: contain; }
+.brand-logo img { width: 100%; height: 100%; object-fit: cover; }
 .brand-logo:has(img) { background: var(--surface-3); border: 1px solid var(--border-soft); }
 .brand-logo-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
 .brand-logo.editable { border: 0; padding: 0; cursor: pointer; position: relative; }
@@ -942,3 +942,18 @@ img.avatar { object-fit: cover; }
   .search-box { width: 170px; }
   .search-box:focus-within { width: 210px; }
 }
+
+/* 팀원 프로필 보기 */
+.clickable-row { cursor: pointer; }
+.clickable-row:hover td { background: var(--hover); }
+.m-card .row.clickable { cursor: pointer; }
+.pf-head { display: flex; align-items: center; gap: 16px; }
+.pf-head .avatar { flex-shrink: 0; }
+.pf-name { font-size: 20px; font-weight: 800; }
+.pf-tags { margin-top: 4px; display: flex; gap: 6px; }
+.pf-list { display: flex; flex-direction: column; border: 1px solid var(--border-soft); border-radius: 12px; overflow: hidden; }
+.pf-row { display: flex; gap: 12px; padding: 11px 14px; border-top: 1px solid var(--border-soft); }
+.pf-row:first-child { border-top: 0; }
+.pf-label { flex: 0 0 96px; color: var(--muted); font-size: 13px; }
+.pf-value { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.pf-value a { color: var(--primary-strong); text-decoration: none; }

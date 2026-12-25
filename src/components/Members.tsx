@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { api } from '../lib/api'
 import type { Workspace } from '../hooks/useWorkspace'
-import type { Member, Role } from '../types'
+import type { Contact, Member, Role } from '../types'
 import { PALETTE } from '../types'
 import { Avatar, ColorPicker, Field, Modal } from './ui'
 import { PageHeader } from './shell'
@@ -56,9 +57,58 @@ function MemberModal({ ws, member, onClose }: { ws: Workspace; member: Member | 
   )
 }
 
+/** 팀원 프로필 보기: 사진·기본 정보는 모두에게, 연락처(전화·주소·메일)는 본인과 관리자에게만 보인다 */
+function MemberProfile({ member, canSeeContact, canEdit, onEdit, onClose }: { member: Member; canSeeContact: boolean; canEdit: boolean; onEdit: () => void; onClose: () => void }) {
+  const [contact, setContact] = useState<Contact | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!canSeeContact) return
+    let alive = true
+    api.myContact(member.id).then((c) => alive && setContact(c)).catch((e) => alive && setError(e instanceof Error ? e.message : '연락처를 불러오지 못했어요.'))
+    return () => { alive = false }
+  }, [member.id, canSeeContact])
+  const row = (label: string, value?: string | null, href?: string) => (
+    <div className="pf-row"><span className="pf-label">{label}</span><span className="pf-value">{value ? (href ? <a href={href}>{value}</a> : value) : <i className="muted">등록 안 됨</i>}</span></div>
+  )
+  return (
+    <Modal
+      title="팀원 프로필"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="spacer" />
+          {canEdit && <button className="btn" onClick={onEdit}>권한·정보 수정</button>}
+          <button className="btn primary" onClick={onClose}>닫기</button>
+        </>
+      }
+    >
+      <div className="pf-head">
+        <Avatar member={member} size={84} />
+        <div>
+          <div className="pf-name">{member.name}</div>
+          <div className="pf-tags">{member.role === 'admin' ? <span className="tag">관리자</span> : <span className="tag soft">팀원</span>}</div>
+        </div>
+      </div>
+      <div className="pf-list">
+        {row('로그인 이메일', member.email, member.email ? `mailto:${member.email}` : undefined)}
+        {canSeeContact && (
+          <>
+            {row('연락용 이메일', contact?.contact_email, contact?.contact_email ? `mailto:${contact.contact_email}` : undefined)}
+            {row('전화번호', contact?.phone, contact?.phone ? `tel:${contact.phone.replace(/[^0-9+]/g, '')}` : undefined)}
+            {row('주소', contact?.address)}
+          </>
+        )}
+      </div>
+      {error && <p className="hint error" role="alert">{error}</p>}
+      {!canSeeContact && <p className="hint">전화번호·주소는 본인과 팀 관리자만 볼 수 있어요.</p>}
+    </Modal>
+  )
+}
+
 export function Members({ ws, me }: { ws: Workspace; me: Member }) {
   const isAdmin = me.role === 'admin'
   const [editing, setEditing] = useState<Member | 'new' | null>(null)
+  const [viewing, setViewing] = useState<Member | null>(null)
 
   const doneIds = useMemo(() => new Set(ws.columns.filter((c) => /완료|done/i.test(c.name)).map((c) => c.id)), [ws.columns])
   // 내 컴퓨터 기준 날짜 (toISOString은 세계 표준시라 한국 0~9시에 어제 날짜가 됨)
@@ -103,13 +153,13 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
           const s = stats.get(m.id)
           return (
             <li key={m.id} className="m-card">
-              <div className="row">
+              <div className="row clickable" role="button" tabIndex={0} onClick={() => setViewing(m)} onKeyDown={(e) => e.key === 'Enter' && setViewing(m)}>
                 <Avatar member={m} size={36} />
                 <div className="spacer" style={{ minWidth: 0 }}>
                   <div className="who"><span className="name">{m.name} {m.role === 'admin' && <span className="tag">관리자</span>} {m.id === me.id && <span className="tag soft">나</span>} {onVacationToday.has(m.id) && <span className="tag vac">오늘 휴가</span>}</span></div>
                   <div className="muted small" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.email ?? '이메일 없음 (로그인 불가)'}</div>
                 </div>
-                {isAdmin && <button className="btn small" style={{ minHeight: 36 }} onClick={() => setEditing(m)}>수정</button>}
+                {isAdmin && <button className="btn small" style={{ minHeight: 36 }} onClick={(e) => { e.stopPropagation(); setEditing(m) }}>수정</button>}
               </div>
               <div className="load">
                 <div className="load-bar"><span style={{ width: `${((s?.open ?? 0) / maxOpen) * 100}%`, background: m.color }} /></div>
@@ -148,7 +198,7 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
             {ws.members.map((m) => {
               const s = stats.get(m.id)
               return (
-                <tr key={m.id}>
+                <tr key={m.id} className="clickable-row" onClick={() => setViewing(m)}>
                   <td>
                     <div className="who">
                       <Avatar member={m} size={30} />
@@ -181,7 +231,7 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
                     )}
                   </td>
                   {isAdmin && (
-                    <td><button className="btn small" onClick={() => setEditing(m)}>수정</button></td>
+                    <td><button className="btn small" onClick={(e) => { e.stopPropagation(); setEditing(m) }}>수정</button></td>
                   )}
                 </tr>
               )
@@ -199,8 +249,9 @@ export function Members({ ws, me }: { ws: Workspace; me: Member }) {
           </tbody>
         </table>
       </div>
-      <p className="hint">‘완료’라는 이름이 들어간 섹션의 업무는 진행 중 업무량에서 빠집니다. 구글 캘린더 연결은 각 팀원이 본인 계정으로 로그인해 ‘캘린더’ 탭에서 직접 합니다.</p>
+      <p className="hint">팀원을 누르면 프로필을 볼 수 있어요. ‘완료’라는 이름이 들어간 섹션의 업무는 진행 중 업무량에서 빠집니다. 구글 캘린더 연결은 각 팀원이 본인 계정으로 로그인해 ‘캘린더’ 탭에서 직접 합니다.</p>
 
+      {viewing && <MemberProfile member={ws.members.find((x) => x.id === viewing.id) ?? viewing} canSeeContact={isAdmin || viewing.id === me.id} canEdit={isAdmin} onEdit={() => { setEditing(viewing); setViewing(null) }} onClose={() => setViewing(null)} />}
       {editing && <MemberModal ws={ws} member={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   )

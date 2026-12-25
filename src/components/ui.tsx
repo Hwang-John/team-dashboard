@@ -41,8 +41,14 @@ export function Avatar({ member, size = 24 }: { member?: Member | null; size?: n
       </span>
     )
   }
-  if (member.avatar_url) {
-    return <img className="avatar" src={member.avatar_url} alt={member.name} title={member.name} width={size} height={size} style={{ width: size, height: size, objectFit: 'cover' }} />
+  return <AvatarFace member={member} size={size} />
+}
+
+/** 사진이 있으면 사진(정사각형으로 꽉 채움), 없거나 불러오지 못하면 이름 첫 글자 */
+function AvatarFace({ member, size }: { member: Member; size: number }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (member.avatar_url && failed !== member.avatar_url) {
+    return <img className="avatar" src={member.avatar_url} alt={member.name} title={member.name} width={size} height={size} onError={() => setFailed(member.avatar_url ?? null)} style={{ width: size, height: size, objectFit: 'cover' }} />
   }
   return (
     <span className="avatar" style={{ width: size, height: size, background: member.color, fontSize: size * 0.45 }} title={member.name}>
