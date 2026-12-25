@@ -10,6 +10,8 @@ export interface Team {
   member_count: number
   /** 삭제한 시각 (운영자에게만 보임, 30일 뒤 완전 삭제) */
   deleted_at?: string | null
+  /** 사이드바에 보이는 팀 로고 이미지 주소 */
+  logo_url?: string | null
 }
 
 /** 로그인한 사람이 볼 수 있는 팀 목록 */
@@ -28,6 +30,8 @@ export interface Member {
   calendar_synced_at: string | null
   calendar_error: string | null
   calendar_email: string | null
+  /** 프로필 사진 주소 */
+  avatar_url?: string | null
   created_at: string
 }
 
@@ -112,3 +116,10 @@ export const PALETTE = [
   '#4f46e5', '#2563eb', '#0891b2', '#059669', '#16a34a', '#ca8a04',
   '#d97706', '#dc2626', '#db2777', '#9333ea', '#64748b', '#334155',
 ]
+
+/** 본인(과 팀 관리자)만 볼 수 있는 연락처 */
+export interface Contact {
+  phone: string
+  address: string
+  contact_email: string
+}

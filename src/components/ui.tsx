@@ -41,6 +41,9 @@ export function Avatar({ member, size = 24 }: { member?: Member | null; size?: n
       </span>
     )
   }
+  if (member.avatar_url) {
+    return <img className="avatar" src={member.avatar_url} alt={member.name} title={member.name} width={size} height={size} style={{ width: size, height: size, objectFit: 'cover' }} />
+  }
   return (
     <span className="avatar" style={{ width: size, height: size, background: member.color, fontSize: size * 0.45 }} title={member.name}>
       {member.name.slice(0, 1)}

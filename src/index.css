@@ -886,3 +886,59 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 
 .filter-note { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--accent-soft); border: 1px solid var(--primary-line); font-size: 13px; flex-shrink: 0; }
 .cal-main .ev-due { cursor: pointer; }
+
+/* 오늘 휴가 표시 (담당자 칩) */
+.away-mark { font-size: 14px; line-height: 1; }
+.chips.vac-top .chip { position: relative; }
+.chips.vac-top .away-mark { position: absolute; top: -9px; right: -4px; font-size: 15px; background: var(--surface); border: 1px solid var(--border); border-radius: 99px; padding: 1px 3px; }
+.chip.on .away-mark { filter: none; }
+
+/* ── 사이드바 접기 / 팀 로고 / 프로필 ── */
+.sidebar { transition: transform 0.26s var(--ease-out), box-shadow 0.26s ease; }
+.brand { gap: 10px; }
+.brand-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-collapse { flex-shrink: 0; margin-left: auto; }
+.brand-logo { flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.brand-logo img { width: 100%; height: 100%; object-fit: contain; }
+.brand-logo:has(img) { background: var(--surface-3); border: 1px solid var(--border-soft); }
+.brand-logo-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.brand-logo.editable { border: 0; padding: 0; cursor: pointer; position: relative; }
+.brand-logo.editable:has(img) { border: 1px solid var(--border-soft); }
+.brand-logo.editable.busy { opacity: 0.5; cursor: progress; }
+.logo-edit { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(15, 23, 42, 0.6); color: #fff; }
+.brand-logo.editable:hover .logo-edit, .brand-logo.editable:focus-visible .logo-edit { display: flex; }
+.logo-remove { position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 13px; line-height: 1; cursor: pointer; display: none; align-items: center; justify-content: center; }
+.brand-logo-wrap:hover .logo-remove, .logo-remove:focus-visible { display: flex; }
+.side-me-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 4px 6px; margin: -4px 0 -4px -6px; border-radius: 10px; text-align: left; cursor: pointer; }
+.side-me-btn:hover { background: var(--hover); }
+.side-me-btn .side-me-text { flex: 1; min-width: 0; }
+
+/* 접힌 상태: 화면 왼쪽 밖으로 숨어 있다가, 가장자리에 마우스를 가져가면 위에 겹쳐서 나타난다 */
+.app.side-collapsed .sidebar { position: fixed; left: 0; top: 0; z-index: 60; transform: translateX(-102%); background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.app.side-collapsed .sidebar.peek { transform: none; box-shadow: var(--shadow-lg); }
+.side-hot { position: fixed; left: 0; top: 0; bottom: 0; width: 14px; z-index: 59; }
+.side-open-btn { position: fixed; left: 12px; top: 16px; z-index: 58; width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); box-shadow: var(--shadow-sm); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.side-open-btn:hover { background: var(--surface-3); color: var(--text); }
+.app.side-collapsed .page-head { padding-left: 48px; }
+@media (max-width: 760px) {
+  .side-hot, .side-open-btn { display: none; }
+  .app.side-collapsed .page-head { padding-left: 0; }
+}
+
+/* 프로필 */
+.profile-photo { display: flex; align-items: center; gap: 16px; }
+.photo-btn { position: relative; border: 0; background: transparent; padding: 0; border-radius: 50%; cursor: pointer; display: inline-flex; flex-shrink: 0; }
+.photo-btn .avatar { box-shadow: 0 0 0 1px var(--border); }
+.photo-cam { position: absolute; right: -2px; bottom: -2px; width: 28px; height: 28px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface); }
+.profile-photo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.profile-photo-actions .hint { flex-basis: 100%; }
+.field input:disabled { background: var(--surface-3); color: var(--muted); cursor: not-allowed; }
+img.avatar { object-fit: cover; }
+
+/* 태블릿 폭(사이드바가 있는 761~1100px): 제목줄이 두 줄로 깨지지 않게 */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .page-head { flex-wrap: nowrap; }
+  .page-title { flex: 1 1 0; }
+  .search-box { width: 170px; }
+  .search-box:focus-within { width: 210px; }
+}

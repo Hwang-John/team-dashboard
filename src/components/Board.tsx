@@ -437,6 +437,9 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
   const scopedOpen = openTasks.filter((t) => assignee === 'all' || (assignee === 'none' ? !t.assignee_id : t.assignee_id === assignee))
   const now = new Date()
   const today = toDateStr(now)
+  // 오늘 휴가 중인 팀원 (담당자 칩에 이모지로 표시)
+  const awayIds = new Set(ws.events.filter((e) => e.category === 'vacation' && e.member_id && new Date(e.start_at).getTime() <= now.getTime() && new Date(e.end_at).getTime() > now.getTime()).map((e) => e.member_id!))
+  const awayMark = (id: string) => awayIds.has(id) && <span className="away-mark" role="img" aria-label="오늘 휴가" title="오늘 휴가">🌴</span>
   const currentCol = ws.columns.find((c) => c.id === mobileCol) ?? ws.columns[0]
   const shownColumns = isMobile ? (currentCol ? [currentCol] : []) : ws.columns
   const newTask = () => {
@@ -493,10 +496,10 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
 
       <div className="chips scroll">
         <button className={'chip' + (assignee === 'all' ? ' on' : '')} onClick={() => setAssignee('all')}>전체</button>
-        <button className={'chip mine' + (assignee === me.id ? ' on' : '')} onClick={() => setAssignee(me.id)}><span className="dot" style={{ background: me.color }} /> 내 업무</button>
+        <button className={'chip mine' + (assignee === me.id ? ' on' : '')} onClick={() => setAssignee(me.id)}><span className="dot" style={{ background: me.color }} /> 내 업무{awayMark(me.id)}</button>
         {ws.members.filter((m) => m.id !== me.id).map((m) => (
           <button key={m.id} className={'chip' + (assignee === m.id ? ' on' : '')} onClick={() => setAssignee(m.id)}>
-            <span className="dot" style={{ background: m.color }} /> {m.name}
+            <span className="dot" style={{ background: m.color }} /> {m.name}{awayMark(m.id)}
           </button>
         ))}
         <button className={'chip' + (assignee === 'none' ? ' on' : '')} onClick={() => setAssignee('none')}>미배정</button>

@@ -1,6 +1,6 @@
 // 데이터 접근 계층. 실제 서비스는 Supabase, 로컬 개발(환경변수 없음)에서는 브라우저 저장소 데모.
 import { DEMO_MODE, supabase } from './supabase'
-import type { AppContext, AppNotification, BoardColumn, CalEvent, Member, Note, Task } from '../types'
+import type { AppContext, AppNotification, BoardColumn, CalEvent, Contact, Member, Note, Task } from '../types'
 
 export interface Snapshot {
   members: Member[]
@@ -30,6 +30,11 @@ export interface Api {
   startCalendarConnect(teamId: string, calendarId: string): Promise<string>
   confirmCalendar(state: string): Promise<{ count: number; email: string }>
   disconnectCalendar(teamId: string): Promise<void>
+  myContact(memberId: string): Promise<Contact>
+  updateMyProfile(teamId: string, p: { name: string; avatar_url: string | null } & Contact): Promise<void>
+  /** 이미지를 올리고 공개 주소를 돌려준다. avatar는 본인 폴더, logo는 팀 폴더에 저장 */
+  uploadImage(kind: 'avatar' | 'logo', teamId: string, memberId: string, blob: Blob): Promise<string>
+  setTeamLogo(teamId: string, url: string | null): Promise<void>
 }
 
 // ---------------- Supabase ----------------
@@ -156,6 +161,26 @@ const supabaseApi: Api = {
   async disconnectCalendar(teamId) {
     await callFunction('google-connect', { action: 'disconnect', team_id: teamId })
   },
+  async myContact(memberId) {
+    const { data, error } = await supabase!.from('member_contacts').select('phone,address,contact_email').eq('member_id', memberId).maybeSingle()
+    if (error) throw new Error(friendly(error.message))
+    return (data as Contact | null) ?? { phone: '', address: '', contact_email: '' }
+  },
+  async updateMyProfile(teamId, p) {
+    const { error } = await supabase!.rpc('update_my_profile', { p_team: teamId, p_name: p.name, p_avatar_url: p.avatar_url, p_phone: p.phone, p_address: p.address, p_contact_email: p.contact_email })
+    if (error) throw new Error(friendly(error.message))
+  },
+  async uploadImage(kind, teamId, memberId, blob) {
+    const bucket = kind === 'avatar' ? 'avatars' : 'team-logos'
+    const path = (kind === 'avatar' ? `${teamId}/${memberId}/` : `${teamId}/`) + crypto.randomUUID() + '.webp'
+    const { error } = await supabase!.storage.from(bucket).upload(path, blob, { contentType: 'image/webp', cacheControl: '31536000' })
+    if (error) throw new Error(friendly(error.message))
+    return supabase!.storage.from(bucket).getPublicUrl(path).data.publicUrl
+  },
+  async setTeamLogo(teamId, url) {
+    const { error } = await supabase!.rpc('set_team_logo', { p_team: teamId, p_url: url })
+    if (error) throw new Error(friendly(error.message))
+  },
 }
 
 // ---------------- Demo (localStorage) ----------------
@@ -194,6 +219,7 @@ function seed(): Snapshot {
   const at = (day: number, h: number) => new Date(new Date(d(day) + 'T00:00:00').getTime() + h * 3600_000).toISOString()
   const events: CalEvent[] = [
     { id: 'e1', member_id: 'm2', title: '연차', description: '', start_at: at(2, 0), end_at: at(4, 0), all_day: true, category: 'vacation', source: 'manual' },
+    { id: 'e4', member_id: 'm3', title: '연차', description: '', start_at: at(0, 0), end_at: at(1, 0), all_day: true, category: 'vacation', source: 'manual' },
     { id: 'e2', member_id: 'm1', title: '주간 운영 회의', description: '', start_at: at(1, 10), end_at: at(1, 11), all_day: false, category: 'meeting', source: 'google' },
     { id: 'e3', member_id: 'm3', title: '외부 미팅', description: '', start_at: at(0, 14), end_at: at(0, 16), all_day: false, category: 'work', source: 'manual' },
   ]
@@ -331,6 +357,30 @@ const demoApi: Api = {
     return { count: 0, email: '' }
   },
   async disconnectCalendar() {},
+  async myContact(memberId) {
+    return JSON.parse(localStorage.getItem('td-demo-contact-' + memberId) ?? 'null') ?? { phone: '', address: '', contact_email: '' }
+  },
+  async updateMyProfile(_teamId, p) {
+    const s = readDemo()
+    const me = s.members.find((m) => m.email === 'demo@example.com')
+    if (!me) throw new Error('내 정보를 찾을 수 없어요.')
+    me.name = p.name
+    me.avatar_url = p.avatar_url
+    localStorage.setItem('td-demo-contact-' + me.id, JSON.stringify({ phone: p.phone, address: p.address, contact_email: p.contact_email }))
+    writeDemo(s)
+  },
+  async uploadImage(_kind, _teamId, _memberId, blob) {
+    // 데모: 서버가 없으니 이미지를 주소 문자열(data URL)로 저장
+    return new Promise<string>((res, rej) => {
+      const r = new FileReader()
+      r.onload = () => res(String(r.result))
+      r.onerror = () => rej(new Error('이미지를 읽지 못했어요.'))
+      r.readAsDataURL(blob)
+    })
+  },
+  async setTeamLogo(teamId, url) {
+    localStorage.setItem(DEMO_TEAMS_KEY, JSON.stringify(readDemoTeams().map((t) => (t.id === teamId ? { ...t, logo_url: url } : t))))
+  },
 }
 
 export const api: Api = DEMO_MODE ? demoApi : supabaseApi

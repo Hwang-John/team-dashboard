@@ -8,7 +8,8 @@ import { Board } from './components/Board'
 import { CalendarView } from './components/CalendarView'
 import { Members } from './components/Members'
 import { Archive } from './components/Archive'
-import { BottomNav, ShellContext, Sidebar, TABS, type Tab } from './components/shell'
+import { BottomNav, ShellContext, Sidebar, TABS, useSidebar, type Tab } from './components/shell'
+import { ProfileModal } from './components/Profile'
 import { TeamsModal } from './components/Teams'
 import { NotesPanel } from './components/Notes'
 import { NotificationBell } from './components/Notifications'
@@ -248,7 +249,7 @@ export default function App() {
   }
   return (
     <>
-      <TeamApp key={team.id} team={team} teams={teams} owner={owner} email={email} tab={tab} setTab={setTab} notice={notice} logout={logout} switchTeam={switchTeam} openTeams={() => setTeamsOpen(true)} />
+      <TeamApp key={team.id} team={team} teams={teams} owner={owner} email={email} tab={tab} setTab={setTab} notice={notice} logout={logout} switchTeam={switchTeam} openTeams={() => setTeamsOpen(true)} refreshContext={loadContext} />
       {modal}
     </>
   )
@@ -286,19 +287,22 @@ type TeamAppProps = {
   logout: () => void
   switchTeam: (id: string) => void
   openTeams: () => void
+  refreshContext: () => void
 }
 
 /** 선택한 팀 하나의 화면 */
-function TeamApp({ team, teams, owner, email, tab, setTab, notice, logout, switchTeam, openTeams }: TeamAppProps) {
+function TeamApp({ team, teams, owner, email, tab, setTab, notice, logout, switchTeam, openTeams, refreshContext }: TeamAppProps) {
   const ws = useWorkspace(team.id)
+  const sb = useSidebar()
+  const [profileOpen, setProfileOpen] = useState(false)
   if (ws.loading) return <Loading />
   const me = ws.members.find((m) => m.email === email)
   if (!me) return <NoAccess email={email} logout={logout} />
 
   return (
-    <ShellContext.Provider value={{ team, teams, owner, switchTeam, openTeams, me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab, bell: <NotificationBell ws={ws} /> }}>
-      <div className="app">
-        <Sidebar tab={tab} notes={<NotesPanel ws={ws} me={me} placement="sidebar" />} />
+    <ShellContext.Provider value={{ team, teams, owner, switchTeam, openTeams, me, demo: DEMO_MODE, logout: DEMO_MODE ? undefined : logout, setTab, bell: <NotificationBell ws={ws} />, openProfile: () => setProfileOpen(true), refreshContext, showError: ws.showError }}>
+      <div className={'app' + (sb.collapsed ? ' side-collapsed' : '')}>
+        <Sidebar tab={tab} sb={sb} notes={<NotesPanel ws={ws} me={me} placement="sidebar" />} />
         <main className="main">
           {tab === 'board' && <Board ws={ws} me={me} />}
           {tab === 'calendar' && <CalendarView ws={ws} me={me} />}
@@ -306,6 +310,7 @@ function TeamApp({ team, teams, owner, email, tab, setTab, notice, logout, switc
           {tab === 'archive' && <Archive ws={ws} me={me} />}
         </main>
         <BottomNav tab={tab} />
+        {profileOpen && <ProfileModal ws={ws} me={me} onClose={() => setProfileOpen(false)} />}
         {(ws.error || notice) && <div className={'toast' + (ws.error ? ' err' : '')}>{ws.error ?? notice}</div>}
       </div>
     </ShellContext.Provider>
