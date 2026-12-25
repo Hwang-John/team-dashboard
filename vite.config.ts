@@ -8,7 +8,7 @@ function csp(supabaseUrl: string): Plugin {
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    `img-src 'self' data: blob: https://${host}`,
     "font-src 'self' data:",
     `connect-src 'self' https://${host} wss://${host}`,
     "object-src 'none'",
