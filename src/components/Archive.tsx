@@ -106,7 +106,7 @@ export function Archive({ ws, me }: { ws: Workspace; me: Member }) {
                 <span>{PRIORITY_LABEL[r.task.priority]}</span>
                 {r.onTime !== null && <span className={r.onTime ? '' : 'late'}>{r.onTime ? '기한 내' : '기한 초과'}</span>}
               </div>
-              {archived && <button className="btn small" style={{ minHeight: 36, alignSelf: 'flex-start' }} onClick={() => restore(r.task.id)}>보드로 되돌리기</button>}
+              {archived && (me.role === 'admin' || r.task.assignee_id === me.id) && <button className="btn small" style={{ minHeight: 36, alignSelf: 'flex-start' }} onClick={() => restore(r.task.id)}>보드로 되돌리기</button>}
             </li>
           )
         })}
@@ -144,7 +144,7 @@ export function Archive({ ws, me }: { ws: Workspace; me: Member }) {
                   <td>{r.onTime === null ? <span className="muted">-</span> : r.onTime ? '기한 내' : <span className="late">초과</span>}</td>
                   <td className="num">{r.days}일</td>
                   <td className="num">
-                    {archived ? (
+                    {archived ? (me.role !== 'admin' && r.task.assignee_id !== me.id) ? <span className="muted small">담당자만</span> : (
                       <button className="btn small" onClick={() => restore(r.task.id)} title={restoreTo ? `‘${restoreTo.name}’ 섹션으로 옮겨요` : undefined}>보드로 되돌리기</button>
                     ) : (
                       <span className="muted small">보드에 있음</span>

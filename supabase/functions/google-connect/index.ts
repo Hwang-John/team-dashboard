@@ -50,7 +50,8 @@ Deno.serve(async (req) => {
       return json(req, { ok: true, count, email: state.calendar_id })
     } catch (err) {
       await markSyncError(db, state.member_id, err)
-      return json(req, { error: err instanceof Error ? err.message : '동기화 실패' }, 500)
+      console.error('confirm sync failed', err instanceof Error ? err.message : err)
+      return json(req, { error: '연결은 저장됐지만 첫 동기화에 실패했어요. 잠시 후 \'지금 동기화\'를 눌러 주세요.' }, 500)
     }
   }
 

@@ -42,6 +42,6 @@ Deno.serve(async (req) => {
   } catch (err) {
     await db.from('oauth_states').delete().eq('id', stateId)
     console.error('oauth callback failed', err instanceof Error ? err.message : err)
-    return back({ calendar_error: err instanceof Error ? err.message : '캘린더 연결에 실패했습니다.' })
+    return back({ calendar_error: '캘린더 연결에 실패했습니다. 다시 시도해 주세요.' })
   }
 })
