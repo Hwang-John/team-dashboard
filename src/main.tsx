@@ -5,6 +5,7 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './index.css'
 import App from './App.tsx'
 import { initTheme } from './lib/theme'
+import './lib/pullToRefresh'
 
 initTheme()
 

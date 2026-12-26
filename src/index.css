@@ -573,6 +573,7 @@ ol.steps a { color: var(--primary); }
   .sidebar, .only-desktop { display: none !important; }
   .only-mobile { display: revert !important; }
   .me-menu.only-mobile { display: block !important; }
+  .page-logo.only-mobile { display: flex !important; flex-shrink: 0; }
   .fab { display: flex; }
   .main { padding-bottom: calc(var(--nav-h) + var(--safe-b)); }
   .bottom-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; height: calc(var(--nav-h) + var(--safe-b)); padding-bottom: var(--safe-b); background: var(--sidebar-bg); backdrop-filter: blur(8px); border-top: 1px solid var(--border); }

@@ -77,8 +77,13 @@ function MeMenu() {
 
 /** 각 화면 맨 위 제목줄. actions는 데스크톱/모바일 공통 버튼 */
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
+  const { team } = useShell()
   return (
     <div className="page-head">
+      {/* 휴대폰에서는 사이드바가 없어서 팀 로고가 여기에 보여야 한다 (변경은 PC 사이드바에서) */}
+      <span className="page-logo only-mobile" aria-label={team.name} title={team.name}>
+        <span className="brand-logo">{team.logo_url ? <img src={team.logo_url} alt="" /> : <BrandMark size={18} />}</span>
+      </span>
       <div className="page-title">
         <h1>{title}</h1>
         {sub && <p className="muted">{sub}</p>}
