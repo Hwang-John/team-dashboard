@@ -4,6 +4,8 @@ import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Placeholder } from '@tiptap/extensions'
+import { Extension, InputRule } from '@tiptap/core'
+import { exactShortcode } from '../lib/shortcodes'
 import { IconLink } from './icons'
 
 /** 링크는 웹 주소·메일만 허용 (javascript:, data: 같은 위험한 주소는 거부) */
@@ -19,6 +21,23 @@ function normalizeUrl(raw: string): string | null {
 }
 
 type LinkDraft = { from: number; to: number; text: string; url: string; editing: boolean }
+
+/** ':smile:' 처럼 닫는 콜론까지 치는 순간 이모지로 바꾼다 (빠르게 쳐도 정확하게 동작) */
+const EmojiShortcode = Extension.create({
+  name: 'emojiShortcode',
+  addInputRules() {
+    return [
+      new InputRule({
+        find: /(^|\s)(:([a-z0-9_+\-가-힣]{2,20}):)$/i,
+        handler: ({ state, range, match }) => {
+          const emoji = exactShortcode(match[3])
+          if (!emoji) return null
+          state.tr.insertText(match[1] + emoji, range.from, range.to)
+        },
+      }),
+    ]
+  },
+})
 
 /** 편집기·보기 공통 설정. 한 번 Enter(줄바꿈)도 그대로 줄바꿈으로 보이게 함 */
 function makeExtensions(placeholder = '') {
@@ -39,6 +58,7 @@ function makeExtensions(placeholder = '') {
     TaskList,
     TaskItem.configure({ nested: true }),
     Placeholder.configure({ placeholder }),
+    EmojiShortcode,
     Markdown.configure({ markedOptions: { gfm: true, breaks: true } }),
   ]
 }

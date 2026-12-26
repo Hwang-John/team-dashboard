@@ -1042,3 +1042,10 @@ img.avatar { object-fit: cover; }
 .cm-form input:focus { outline: 0; border-color: var(--primary); box-shadow: var(--ring); }
 .cm-form .btn { min-height: 36px; padding: 0 12px; }
 @media (min-width: 761px) { .cm-form input { font-size: 13px; } }
+
+/* :이모지 이름 자동 완성 */
+.emoji-suggest { position: fixed; z-index: 10001; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); max-height: 280px; overflow-y: auto; }
+.emoji-suggest li { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+.emoji-suggest li.on, .emoji-suggest li:hover { background: var(--blue-bg); }
+.es-e { font-size: 20px; line-height: 1; }
+.es-n { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
