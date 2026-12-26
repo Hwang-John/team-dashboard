@@ -47,6 +47,8 @@ function MeMenu() {
   const { me, logout, demo, openProfile } = useShell()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const logoFile = useRef<HTMLInputElement>(null)
+  const teamLogo = useTeamLogo()
   useEffect(() => {
     if (!open) return
     const close = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
@@ -58,6 +60,7 @@ function MeMenu() {
       <button className="me-btn" onClick={() => setOpen((v) => !v)} aria-label="내 계정" aria-expanded={open}>
         <Avatar member={me} size={32} />
       </button>
+      <input ref={logoFile} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { setOpen(false); void teamLogo.upload(e.target.files?.[0]); e.target.value = '' }} />
       {open && (
         <div className="me-pop" aria-label="내 계정 메뉴">
           <div className="me-pop-head">
@@ -67,6 +70,12 @@ function MeMenu() {
           </div>
           <TeamSwitcher />
           <button className="me-pop-item" onClick={() => { setOpen(false); openProfile() }}>내 프로필 설정</button>
+          {teamLogo.isAdmin && (
+            <>
+              <button className="me-pop-item" disabled={teamLogo.busy} onClick={() => logoFile.current?.click()}><IconCamera size={18} /> 팀 로고 변경 (관리자)</button>
+              {teamLogo.logo && <button className="me-pop-item" disabled={teamLogo.busy} onClick={() => { setOpen(false); void teamLogo.remove() }}>팀 로고 지우기</button>}
+            </>
+          )}
           <ThemeToggle withLabel />
           {logout && <button className="me-pop-item" onClick={logout}><IconLogout size={18} /> 로그아웃</button>}
         </div>
@@ -80,7 +89,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: React
   const { team } = useShell()
   return (
     <div className="page-head">
-      {/* 휴대폰에서는 사이드바가 없어서 팀 로고가 여기에 보여야 한다 (변경은 PC 사이드바에서) */}
+      {/* 휴대폰에서는 사이드바가 없어서 팀 로고가 여기에 보여야 한다 (관리자는 오른쪽 위 내 계정 메뉴에서 변경) */}
       <span className="page-logo only-mobile" aria-label={team.name} title={team.name}>
         <span className="brand-logo">{team.logo_url ? <img src={team.logo_url} alt="" /> : <BrandMark size={18} />}</span>
       </span>
@@ -125,12 +134,10 @@ export function useSidebar() {
 export type SidebarState = ReturnType<typeof useSidebar>
 
 /** 팀 로고: 관리자는 눌러서 이미지를 바꿀 수 있다 */
-function TeamLogo() {
+/** 팀 로고 올리기/지우기 (관리자). 화면 크기와 상관없이 같은 동작 */
+function useTeamLogo() {
   const { team, me, refreshContext, showError } = useShell()
-  const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
-  const isAdmin = me.role === 'admin'
-  const logo = team.logo_url
   const upload = async (file?: File) => {
     if (!file) return
     setBusy(true)
@@ -159,6 +166,13 @@ function TeamLogo() {
       setBusy(false)
     }
   }
+  return { upload, remove, busy, logo: team.logo_url, isAdmin: me.role === 'admin' }
+}
+
+/** 팀 로고: 관리자는 눌러서 이미지를 바꿀 수 있다 */
+function TeamLogo() {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const { upload, remove, busy, logo, isAdmin } = useTeamLogo()
   const mark = logo ? <img src={logo} alt="" /> : <BrandMark size={18} />
   if (!isAdmin) return <span className="brand-logo">{mark}</span>
   return (
