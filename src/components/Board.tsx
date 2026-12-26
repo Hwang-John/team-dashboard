@@ -472,7 +472,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
     <div className="page board-wrap">
       <PageHeader
         title="업무 보드"
-        sub={`${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAY[now.getDay()]}요일 · 진행할 업무 ${openTasks.length}개`}
+        sub={isMobile ? `${now.getMonth() + 1}/${now.getDate()} (${WEEKDAY[now.getDay()]}) · 진행할 업무 ${openTasks.length}개` : `${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAY[now.getDay()]}요일 · 진행할 업무 ${openTasks.length}개`}
         actions={
           <>
             {!isMobile && searchBox}
@@ -519,7 +519,7 @@ export function Board({ ws, me }: { ws: Workspace; me: Member }) {
       {isMobile && showTip && (
         <div className="tip">
           <IconHand size={16} />
-          <span className="spacer">화면은 그냥 밀어서 스크롤하고, 카드를 <b>꾹 길게 누르면</b> 잡혀서 다른 섹션으로 옮길 수 있어요. 카드를 탭하면 상세에서도 섹션을 바꿀 수 있어요.</span>
+          <span className="spacer">카드를 <b>꾹 길게 누르면</b> 다른 섹션으로 옮길 수 있어요. 탭하면 상세에서도 바꿀 수 있어요.</span>
           <button className="icon-btn" onClick={hideTip} aria-label="안내 닫기"><IconClose size={16} /></button>
         </div>
       )}
