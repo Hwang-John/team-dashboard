@@ -1,8 +1,9 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import type { Workspace } from '../hooks/useWorkspace'
-import type { Member, Note } from '../types'
+import type { Member, Note, NoteComment, NoteReaction } from '../types'
 import { NOTE_TTL_DAYS } from '../types'
 import { Avatar } from './ui'
+import { EMOJIS } from '../lib/emoji'
 import { IconChevronDown, IconChevronUp, IconEdit, IconPin, IconTrash } from './icons'
 
 // 서식 편집기·보기는 따로 불러옴 (불러오는 동안은 글자 그대로 표시)
@@ -25,8 +26,94 @@ function leftLabel(n: Note, now: number) {
   return `${fmt(new Date(at).toISOString())} 자동 삭제`
 }
 
-function NoteItem({ ws, note, me, member, now }: { ws: Workspace; note: Note; me: Member; member?: Member; now: number }) {
+/** 이모지 반응 줄: 칩을 누르면 나도 남기고/해제, '+'로 이모지 고르기 */
+function Reactions({ ws, note, me, reactions, nameOf }: { ws: Workspace; note: Note; me: Member; reactions: NoteReaction[]; nameOf: (id: string) => string }) {
+  const [picking, setPicking] = useState(false)
+  const groups = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const r of reactions) m.set(r.emoji, [...(m.get(r.emoji) ?? []), r.member_id])
+    return [...m.entries()]
+  }, [reactions])
+  const toggle = (emoji: string) => {
+    const on = !reactions.some((r) => r.emoji === emoji && r.member_id === me.id)
+    void ws.toggleReaction(note.id, me.id, emoji, on)
+  }
+  return (
+    <div className="rx-wrap">
+      <div className="rx-row">
+        {groups.map(([emoji, ids]) => {
+          const mine = ids.includes(me.id)
+          return (
+            <button key={emoji} type="button" className={'rx' + (mine ? ' on' : '')} aria-pressed={mine} onClick={() => toggle(emoji)} title={ids.map(nameOf).join(', ') + (mine ? ' · 눌러서 해제' : '')} aria-label={`${emoji} ${ids.length}명${mine ? ', 내가 남김 (누르면 해제)' : ''}`}>
+              <span className="rx-e">{emoji}</span>
+              <span className="rx-n">{ids.length}</span>
+            </button>
+          )
+        })}
+        <button type="button" className={'rx rx-add' + (picking ? ' on' : '')} onClick={() => setPicking((v) => !v)} aria-expanded={picking} aria-label="이모지 남기기" title="이모지 남기기">☺+</button>
+      </div>
+      {picking && (
+        <div className="rx-picker" role="group" aria-label="이모지 선택">
+          {EMOJIS.map(({ e, name }) => {
+            const mine = reactions.some((r) => r.emoji === e && r.member_id === me.id)
+            return (
+              <button key={e} type="button" className={mine ? 'on' : ''} title={name + (mine ? ' (내가 남김 · 눌러서 해제)' : '')} aria-label={name} aria-pressed={mine} onClick={() => { toggle(e); setPicking(false) }}>{e}</button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 댓글: 목록 + 입력. 삭제는 작성자 본인과 관리자만 */
+function Comments({ ws, note, me, comments, memberMap }: { ws: Workspace; note: Note; me: Member; comments: NoteComment[]; memberMap: Map<string, Member> }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const send = async () => {
+    const v = text.trim()
+    if (!v || busy) return
+    setBusy(true)
+    if (await ws.addComment(note.id, v)) setText('')
+    setBusy(false)
+  }
+  return (
+    <div className="cm-wrap">
+      {comments.length > 0 && (
+        <ul className="cm-list">
+          {comments.map((c) => {
+            const m = c.author_id ? memberMap.get(c.author_id) : undefined
+            const who = m ?? ({ name: c.author_name || '?', color: '#94a3b8' } as Member)
+            const canDelete = c.author_id === me.id || me.role === 'admin'
+            return (
+              <li key={c.id} className="cm">
+                <Avatar member={who} size={20} />
+                <div className="cm-main">
+                  <div className="cm-meta"><b>{c.author_name || '알 수 없음'}</b><span>{fmt(c.created_at)}</span></div>
+                  <p className="cm-text">{c.content}</p>
+                </div>
+                {canDelete && (
+                  <button className="icon-btn danger-hover cm-del" onClick={() => confirm('이 댓글을 삭제할까요?') && ws.deleteComment(c.id)} aria-label="댓글 삭제" title={c.author_id === me.id ? '내 댓글 삭제' : '댓글 삭제 (관리자)'}>
+                    <IconTrash size={14} />
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <form className="cm-form" onSubmit={(e) => { e.preventDefault(); void send() }}>
+        <input value={text} maxLength={500} onChange={(e) => setText(e.target.value)} placeholder="댓글 남기기" aria-label="댓글 입력" enterKeyHint="send" />
+        <button className="btn primary" type="submit" disabled={!text.trim() || busy}>등록</button>
+      </form>
+    </div>
+  )
+}
+
+function NoteItem({ ws, note, me, member, now, comments, reactions, memberMap }: { ws: Workspace; note: Note; me: Member; member?: Member; now: number; comments: NoteComment[]; reactions: NoteReaction[]; memberMap: Map<string, Member> }) {
   const [editing, setEditing] = useState(false)
+  const [showComments, setShowComments] = useState(false)
+  const nameOf = (id: string) => memberMap.get(id)?.name ?? '알 수 없음'
   const [text, setText] = useState(note.content)
   const [busy, setBusy] = useState(false)
   const mine = note.author_id === me.id
@@ -76,8 +163,11 @@ function NoteItem({ ws, note, me, member, now }: { ws: Workspace; note: Note; me
           </Suspense>
         </div>
       )}
+      {!editing && <Reactions ws={ws} note={note} me={me} reactions={reactions} nameOf={nameOf} />}
+      {!editing && showComments && <Comments ws={ws} note={note} me={me} comments={comments} memberMap={memberMap} />}
       {!editing && (
         <div className="note-foot">
+          <button type="button" className={'cm-toggle' + (showComments ? ' on' : '')} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments}>💬 댓글{comments.length > 0 ? ` ${comments.length}` : ''}</button>
           <span className="note-left">{note.pinned ? '고정됨' : leftLabel(note, now)}</span>
           <button className={'icon-btn' + (note.pinned ? ' on' : '')} onClick={() => ws.pinNote(note.id, !note.pinned)} aria-pressed={note.pinned} aria-label={note.pinned ? '고정 해제' : '상단 고정'} title={note.pinned ? '고정 해제' : '상단 고정'}>
             <IconPin size={16} />
@@ -131,6 +221,16 @@ export function NotesPanel({ ws, me, placement }: { ws: Workspace; me: Member; p
     [ws.notes, now],
   )
   const pinnedCount = notes.filter((n) => n.pinned).length
+  const commentsBy = useMemo(() => {
+    const m = new Map<string, NoteComment[]>()
+    for (const c of ws.noteComments) m.set(c.note_id, [...(m.get(c.note_id) ?? []), c])
+    return m
+  }, [ws.noteComments])
+  const reactionsBy = useMemo(() => {
+    const m = new Map<string, NoteReaction[]>()
+    for (const r of ws.noteReactions) m.set(r.note_id, [...(m.get(r.note_id) ?? []), r])
+    return m
+  }, [ws.noteReactions])
 
   const post = async () => {
     const v = draft.trim()
@@ -171,7 +271,7 @@ export function NotesPanel({ ws, me, placement }: { ws: Workspace; me: Member; p
           ) : (
             <ul className="notes-list">
               {notes.map((n) => (
-                <NoteItem key={n.id + (n.edited_at ?? '')} ws={ws} note={n} me={me} member={n.author_id ? memberMap.get(n.author_id) : undefined} now={now} />
+                <NoteItem key={n.id + (n.edited_at ?? '')} ws={ws} note={n} me={me} member={n.author_id ? memberMap.get(n.author_id) : undefined} now={now} comments={commentsBy.get(n.id) ?? []} reactions={reactionsBy.get(n.id) ?? []} memberMap={memberMap} />
               ))}
             </ul>
           )}

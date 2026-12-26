@@ -1,6 +1,6 @@
 // 데이터 접근 계층. 실제 서비스는 Supabase, 로컬 개발(환경변수 없음)에서는 브라우저 저장소 데모.
 import { DEMO_MODE, supabase } from './supabase'
-import type { AppContext, AppNotification, BoardColumn, CalEvent, Contact, Member, Note, Task } from '../types'
+import type { AppContext, AppNotification, BoardColumn, CalEvent, Contact, Member, Note, NoteComment, NoteReaction, Task } from '../types'
 
 export interface Snapshot {
   members: Member[]
@@ -8,10 +8,12 @@ export interface Snapshot {
   tasks: Task[]
   events: CalEvent[]
   notes: Note[]
+  noteComments: NoteComment[]
+  noteReactions: NoteReaction[]
   notifications: AppNotification[]
 }
 
-type Table = 'members' | 'board_columns' | 'tasks' | 'events' | 'notes' | 'notifications'
+type Table = 'members' | 'board_columns' | 'tasks' | 'events' | 'notes' | 'note_comments' | 'notifications'
 type Row = { id: string } & Record<string, unknown>
 
 export interface Api {
@@ -25,6 +27,8 @@ export interface Api {
   update<T>(table: Table, id: string, patch: Partial<T>): Promise<void>
   remove(table: Table, id: string): Promise<void>
   subscribe(teamId: string, onChange: () => void): () => void
+  /** 메모에 이모지를 남기거나(on) 해제한다. 반응한 사람은 항상 로그인한 본인 */
+  setReaction(teamId: string, noteId: string, memberId: string, emoji: string, on: boolean): Promise<void>
   markNotificationsRead(ids: string[]): Promise<void>
   syncCalendars(teamId: string): Promise<void>
   startCalendarConnect(teamId: string, calendarId: string): Promise<string>
@@ -103,7 +107,7 @@ const supabaseApi: Api = {
   async loadAll(teamId) {
     const sb = supabase!
     const since = new Date(Date.now() - 120 * 86400_000).toISOString()
-    const [m, c, tasks, events, notes, nf] = await Promise.all([
+    const [m, c, tasks, events, notes, noteComments, noteReactions, nf] = await Promise.all([
       sb.from('members').select('*').eq('team_id', teamId).order('created_at'),
       sb.from('board_columns').select('*').eq('team_id', teamId).order('position'),
       allRows<Task>((from, to) => sb.from('tasks').select('*').eq('team_id', teamId).order('position').order('id').range(from, to)),
@@ -111,12 +115,14 @@ const supabaseApi: Api = {
         sb.from('events').select('id,member_id,title,description,start_at,end_at,all_day,category,source').eq('team_id', teamId).gte('end_at', since).order('start_at').order('id').range(from, to),
       ),
       allRows<Note>((from, to) => sb.from('notes').select('*').eq('team_id', teamId).order('created_at', { ascending: false }).order('id').range(from, to)),
+      allRows<NoteComment>((from, to) => sb.from('note_comments').select('id,note_id,author_id,author_name,content,created_at').eq('team_id', teamId).order('created_at').order('id').range(from, to)),
+      allRows<NoteReaction>((from, to) => sb.from('note_reactions').select('note_id,member_id,emoji').eq('team_id', teamId).order('created_at').order('note_id').order('member_id').order('emoji').range(from, to)),
       // 내 알림만 (서버 권한이 본인 것만 돌려줌), 최근 50개
       sb.from('notifications').select('id,kind,task_id,actor_name,title,read_at,created_at').eq('team_id', teamId).order('created_at', { ascending: false }).limit(50),
     ])
     const err = m.error || c.error || nf.error
     if (err) throw new Error(friendly(err.message))
-    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events, notes, notifications: nf.data as AppNotification[] }
+    return { members: m.data as Member[], columns: c.data as BoardColumn[], tasks, events, notes, noteComments, noteReactions, notifications: nf.data as AppNotification[] }
   },
   async insert(teamId, table, row) {
     const { error } = await supabase!.from(table).insert({ ...(row as object), team_id: teamId })
@@ -137,13 +143,23 @@ const supabaseApi: Api = {
       timer = window.setTimeout(onChange, 250)
     }
     const ch = supabase!.channel('workspace-' + teamId)
-    for (const table of ['members', 'board_columns', 'tasks', 'events', 'notes', 'notifications']) {
+    for (const table of ['members', 'board_columns', 'tasks', 'events', 'notes', 'note_comments', 'note_reactions', 'notifications']) {
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, debounced)
     }
     ch.subscribe()
     return () => {
       window.clearTimeout(timer)
       supabase!.removeChannel(ch)
+    }
+  },
+  async setReaction(teamId, noteId, memberId, emoji, on) {
+    const sb = supabase!
+    if (on) {
+      const { error } = await sb.from('note_reactions').insert({ team_id: teamId, note_id: noteId, emoji })
+      if (error && !/duplicate key/i.test(error.message)) throw new Error(friendly(error.message))
+    } else {
+      const { error } = await sb.from('note_reactions').delete().eq('note_id', noteId).eq('member_id', memberId).eq('emoji', emoji)
+      if (error) throw new Error(friendly(error.message))
     }
   },
   async markNotificationsRead(ids) {
@@ -252,18 +268,26 @@ function seed(): Snapshot {
   const notifications: AppNotification[] = [
     { id: 'nf1', kind: 'task_assigned', task_id: 't3', actor_name: '팀장 김OO', title: '네트워킹데이 장소 섭외', read_at: null, created_at: ago(1) },
   ]
-  return { members, columns, tasks, events, notes, notifications }
+  const noteComments: NoteComment[] = [
+    { id: 'c1', note_id: 'n2', author_id: 'm1', author_name: '관리자(나)', content: '확인했어요, 감사합니다!', created_at: ago(2) },
+  ]
+  const noteReactions: NoteReaction[] = [
+    { note_id: 'n2', member_id: 'm1', emoji: '👍' },
+    { note_id: 'n2', member_id: 'm3', emoji: '👍' },
+    { note_id: 'n1', member_id: 'm2', emoji: '✅' },
+  ]
+  return { members, columns, tasks, events, notes, noteComments, noteReactions, notifications }
 }
 
 function readDemo(): Snapshot {
   try {
     const raw = localStorage.getItem(demoKey())
-    if (raw) return { notes: [], notifications: [], ...JSON.parse(raw) }
+    if (raw) return { notes: [], noteComments: [], noteReactions: [], notifications: [], ...JSON.parse(raw) }
   } catch {
     /* ignore */
   }
   const s = seed()
-  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [], notes: [], notifications: [] }) // 새 팀은 빈 보드
+  if (demoTeam !== 'demo') Object.assign(s, { members: s.members.slice(0, 1), tasks: [], events: [], notes: [], noteComments: [], noteReactions: [], notifications: [] }) // 새 팀은 빈 보드
   localStorage.setItem(demoKey(), JSON.stringify(s))
   return s
 }
@@ -273,7 +297,7 @@ function writeDemo(s: Snapshot) {
   listeners.forEach((l) => l())
 }
 
-const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events', notes: 'notes', notifications: 'notifications' }
+const keyOf: Record<Table, keyof Snapshot> = { members: 'members', board_columns: 'columns', tasks: 'tasks', events: 'events', notes: 'notes', note_comments: 'noteComments', notifications: 'notifications' }
 
 /** 서버 트리거(notes_before_insert/update)와 같은 규칙 */
 function demoNote(s: Snapshot, row: Note, prev?: Note) {
@@ -334,6 +358,10 @@ const demoApi: Api = {
     const r = { id: crypto.randomUUID(), created_at: now, ...(table === 'tasks' ? { updated_at: now } : {}), ...(row as object) } as Row
     if (table === 'tasks') demoCompletedAt(s, r as unknown as Task)
     if (table === 'notes') demoNote(s, r as unknown as Note)
+    if (table === 'note_comments') {
+      const me = s.members.find((m) => m.email === 'demo@example.com')
+      Object.assign(r, { author_id: me?.id ?? null, author_name: me?.name ?? '', content: String(r.content).trim() })
+    }
     list.push(r)
     writeDemo(s)
   },
@@ -356,6 +384,16 @@ const demoApi: Api = {
     }
     ;(s as unknown as Record<string, Row[]>)[keyOf[table]] = (s[keyOf[table]] as unknown as Row[]).filter((r) => r.id !== id)
     if (table === 'members') s.tasks.forEach((t) => t.assignee_id === id && (t.assignee_id = null))
+    if (table === 'notes') {
+      s.noteComments = s.noteComments.filter((c) => c.note_id !== id)
+      s.noteReactions = s.noteReactions.filter((r) => r.note_id !== id)
+    }
+    writeDemo(s)
+  },
+  async setReaction(_teamId, noteId, memberId, emoji, on) {
+    const s = readDemo()
+    s.noteReactions = s.noteReactions.filter((r) => !(r.note_id === noteId && r.member_id === memberId && r.emoji === emoji))
+    if (on) s.noteReactions.push({ note_id: noteId, member_id: memberId, emoji })
     writeDemo(s)
   },
   subscribe(_teamId, onChange) {

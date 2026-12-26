@@ -84,6 +84,23 @@ export interface Note {
   clock_at: string
 }
 
+/** 메모 댓글. 작성자·시각은 서버가 기록 */
+export interface NoteComment {
+  id: string
+  note_id: string
+  author_id: string | null
+  author_name: string
+  content: string
+  created_at: string
+}
+
+/** 메모 이모지 반응 (한 사람이 같은 이모지는 한 번만) */
+export interface NoteReaction {
+  note_id: string
+  member_id: string
+  emoji: string
+}
+
 /** 업무 배정 알림 (서버가 만들고, 본인 것만 보임) */
 export interface AppNotification {
   id: string

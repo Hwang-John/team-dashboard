@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type Snapshot } from '../lib/api'
 import type { BoardColumn, CalEvent, Member, Note, Task } from '../types'
 
-const EMPTY: Snapshot = { members: [], columns: [], tasks: [], events: [], notes: [], notifications: [] }
+const EMPTY: Snapshot = { members: [], columns: [], tasks: [], events: [], notes: [], noteComments: [], noteReactions: [], notifications: [] }
 
 /** 한 팀의 데이터. 팀을 바꿀 때는 컴포넌트를 새로 만들어(key) 이전 팀 데이터가 섞이지 않게 한다 */
 export function useWorkspace(teamId: string) {
@@ -90,6 +90,18 @@ export function useWorkspace(teamId: string) {
     editNote: (id: string, content: string) => run(() => api.update<Note>('notes', id, { content })),
     pinNote: (id: string, pinned: boolean) => run(() => api.update<Note>('notes', id, { pinned })),
     deleteNote: (id: string) => run(() => api.remove('notes', id)),
+    addComment: (noteId: string, content: string) => run(() => api.insert(teamId, 'note_comments', { note_id: noteId, content })),
+    deleteComment: (id: string) => run(() => api.remove('note_comments', id)),
+    /** 이모지 남기기/해제. 화면에 먼저 반영하고 서버에 저장 (실패하면 run이 원래대로 되돌린다) */
+    toggleReaction: (noteId: string, memberId: string, emoji: string, on: boolean) => {
+      setData((d) => ({
+        ...d,
+        noteReactions: on
+          ? [...d.noteReactions, { note_id: noteId, member_id: memberId, emoji }]
+          : d.noteReactions.filter((r) => !(r.note_id === noteId && r.member_id === memberId && r.emoji === emoji)),
+      }))
+      return run(() => api.setReaction(teamId, noteId, memberId, emoji, on))
+    },
     markNotificationsRead: (ids: string[]) => run(() => api.markNotificationsRead(ids)),
     deleteNotification: (id: string) => run(() => api.remove('notifications', id)),
   }
